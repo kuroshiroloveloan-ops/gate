@@ -19,6 +19,7 @@ const STATUS_LABELS = {
   gate_registered: { text: "Chờ Nhân sự xác nhận", color: "bg-slate-100 text-slate-700" },
   hr_confirmed: { text: "Chờ Bộ phận xác nhận", color: "bg-blue-100 text-blue-700" },
   dept_confirmed: { text: "Chờ Nhân sự trình Sếp", color: "bg-indigo-100 text-indigo-700" },
+  dept_rejected: { text: "Bộ phận TỪ CHỐI", color: "bg-rose-100 text-rose-800" },
   pending_boss: { text: "Chờ Sếp phê duyệt vào cổng", color: "bg-amber-100 text-amber-800" },
   boss_approved: { text: "Sếp ĐÃ DUYỆT - Được phép vào cổng", color: "bg-emerald-100 text-emerald-800" },
   rejected: { text: "Sếp TỪ CHỐI", color: "bg-red-100 text-red-700" },
@@ -41,6 +42,10 @@ export default function HomePage() {
   const [purpose, setPurpose] = useState("");
   const [paperFile, setPaperFile] = useState(null);
   const [submitting, setSubmitting] = useState(false);
+
+  // Bộ phận từ chối kèm lý do
+  const [rejectingId, setRejectingId] = useState(null);
+  const [deptRejectReason, setDeptRejectReason] = useState("");
 
   // Cấu hình Admin (WxPusher)
   const [appToken, setAppToken] = useState("");
@@ -104,7 +109,6 @@ export default function HomePage() {
     const upper = value.toUpperCase();
     setPlateNumber(upper);
 
-    // Nếu người dùng gõ hoặc chọn đúng biển số xe cũ trong datalist thì tự điền thông tin
     const matched = savedVehicles.find(
       (v) => (v.plate_number || "").trim().toUpperCase() === upper.trim()
     );
@@ -227,11 +231,21 @@ export default function HomePage() {
     }
   }
 
-  async function updateStep(reg, nextStatus, stepName, actionText, actorRole, actorName) {
+  async function updateStep(
+    reg,
+    nextStatus,
+    stepName,
+    actionText,
+    actorRole,
+    actorName,
+    extraUpdates = {},
+    logNote = ""
+  ) {
     try {
       const updates = {
         status: nextStatus,
         updated_at: new Date().toISOString(),
+        ...extraUpdates,
       };
       if (nextStatus === "checked_in") updates.check_in_time = new Date().toISOString();
       if (nextStatus === "checked_out") updates.check_out_time = new Date().toISOString();
@@ -248,12 +262,38 @@ export default function HomePage() {
         action: actionText,
         actor_name: actorName,
         actor_role: actorRole,
+        note: logNote,
       });
 
       fetchRegistrations();
     } catch (err) {
       alert("Lỗi cập nhật: " + err.message);
     }
+  }
+
+  async function handleDepartmentReject(e, reg) {
+    e.preventDefault();
+    if (!deptRejectReason.trim()) {
+      alert("Vui lòng nhập lý do từ chối!");
+      return;
+    }
+
+    const reasonText = deptRejectReason.trim();
+    const deptName = reg.target_department || "Bộ phận tiếp nhận";
+
+    await updateStep(
+      reg,
+      "dept_rejected",
+      "Bước 3 - Bộ phận từ chối",
+      `Bộ phận (${deptName}) từ chối tiếp nhận`,
+      "department",
+      deptName,
+      { reject_reason: reasonText },
+      reasonText
+    );
+
+    setRejectingId(null);
+    setDeptRejectReason("");
   }
 
   async function handleDeleteRegistration(reg) {
@@ -339,7 +379,11 @@ export default function HomePage() {
           <div className="flex items-center gap-2">
             <select
               value={role}
-              onChange={(e) => setRole(e.target.value)}
+              onChange={(e) => {
+                setRole(e.target.value);
+                setRejectingId(null);
+                setDeptRejectReason("");
+              }}
               className="border rounded-lg px-3 py-2 text-sm font-medium bg-white"
             >
               <option value="gatekeeper">Vai trò: Bảo vệ cổng</option>
@@ -362,7 +406,6 @@ export default function HomePage() {
             <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
               <h2 className="font-semibold text-slate-800">Bước 1: Đăng ký xe tại cổng</h2>
 
-              {/* Chọn nhanh xe cũ đã từng vào / đóng hàng */}
               {savedVehicles.length > 0 && (
                 <select
                   aria-label="Chọn nhanh xe cũ đã từng vào"
@@ -530,115 +573,182 @@ export default function HomePage() {
           ) : (
             registrations.map((reg) => {
               const badge = STATUS_LABELS[reg.status] || { text: reg.status, color: "bg-slate-100 text-slate-700" };
+              const isRejectingThis = rejectingId === reg.id;
+
               return (
-                <div key={reg.id} className="bg-white p-4 rounded-xl border flex flex-col md:flex-row md:items-center md:justify-between gap-3">
-                  <div className="space-y-1 text-sm">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-base font-bold text-blue-700">{reg.plate_number}</span>
-                      {reg.ticket_code && (
-                        <span className="text-xs font-mono bg-slate-100 text-slate-600 px-2 py-0.5 rounded">
-                          {reg.ticket_code}
+                <div key={reg.id} className="bg-white p-4 rounded-xl border space-y-3">
+                  <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3">
+                    <div className="space-y-1 text-sm">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-base font-bold text-blue-700">{reg.plate_number}</span>
+                        {reg.ticket_code && (
+                          <span className="text-xs font-mono bg-slate-100 text-slate-600 px-2 py-0.5 rounded">
+                            {reg.ticket_code}
+                          </span>
+                        )}
+                        <span className={`text-xs font-semibold px-2.5 py-0.5 rounded-full ${badge.color}`}>
+                          {badge.text}
                         </span>
-                      )}
-                      <span className={`text-xs font-semibold px-2.5 py-0.5 rounded-full ${badge.color}`}>
-                        {badge.text}
-                      </span>
-                      <span className="text-xs bg-slate-100 text-slate-700 px-2 py-0.5 rounded">
-                        {reg.vehicle_type}
-                      </span>
-                      {reg.target_department && (
                         <span className="text-xs bg-slate-100 text-slate-700 px-2 py-0.5 rounded">
-                          BP: {reg.target_department}
+                          {reg.vehicle_type}
                         </span>
+                        {reg.target_department && (
+                          <span className="text-xs bg-slate-100 text-slate-700 px-2 py-0.5 rounded">
+                            BP: {reg.target_department}
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-slate-700">
+                        <b>Công ty:</b> {reg.company_name} | <b>Tài xế:</b> {reg.driver_name} ({reg.driver_phone})
+                      </p>
+                      <p className="text-slate-700">
+                        <b>Mục đích:</b> {reg.purpose}
+                      </p>
+                      {reg.reject_reason && (
+                        <p className="text-red-600 font-medium">
+                          <b>Lý do từ chối:</b> {reg.reject_reason}
+                        </p>
+                      )}
+                      {reg.paper_form_url && (
+                        <a
+                          href={reg.paper_form_url}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-block text-xs text-blue-600 underline"
+                        >
+                          Xem ảnh tờ khai
+                        </a>
                       )}
                     </div>
-                    <p className="text-slate-700">
-                      <b>Công ty:</b> {reg.company_name} | <b>Tài xế:</b> {reg.driver_name} ({reg.driver_phone})
-                    </p>
-                    <p className="text-slate-700">
-                      <b>Mục đích:</b> {reg.purpose}
-                    </p>
-                    {reg.reject_reason && (
-                      <p className="text-red-600 font-medium">
-                        <b>Lý do từ chối:</b> {reg.reject_reason}
-                      </p>
-                    )}
-                    {reg.paper_form_url && (
-                      <a
-                        href={reg.paper_form_url}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="inline-block text-xs text-blue-600 underline"
-                      >
-                        Xem ảnh tờ khai
-                      </a>
-                    )}
+
+                    {/* Nút hành động theo từng vai trò */}
+                    <div className="flex flex-wrap gap-2">
+                      {role === "hr" && reg.status === "gate_registered" && (
+                        <button
+                          onClick={() =>
+                            updateStep(reg, "hr_confirmed", "Bước 2 - Nhân sự kiểm tra", "Xác nhận thông tin hợp lệ", "hr", "Nhân sự")
+                          }
+                          className="bg-blue-600 text-white text-xs font-semibold px-3 py-2 rounded-lg"
+                        >
+                          Nhân sự xác nhận
+                        </button>
+                      )}
+
+                      {role === "department" && reg.status === "hr_confirmed" && (
+                        <>
+                          <button
+                            onClick={() => {
+                              setRejectingId(null);
+                              setDeptRejectReason("");
+                              updateStep(
+                                reg,
+                                "dept_confirmed",
+                                "Bước 3 - Bộ phận xác nhận",
+                                "Bộ phận đồng ý tiếp nhận",
+                                "department",
+                                reg.target_department || "Bộ phận",
+                                { reject_reason: null }
+                              );
+                            }}
+                            className="bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold px-3 py-2 rounded-lg"
+                          >
+                            Bộ phận xác nhận
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (isRejectingThis) {
+                                setRejectingId(null);
+                                setDeptRejectReason("");
+                              } else {
+                                setRejectingId(reg.id);
+                                setDeptRejectReason(reg.reject_reason || "");
+                              }
+                            }}
+                            className="bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold px-3 py-2 rounded-lg"
+                          >
+                            Từ chối
+                          </button>
+                        </>
+                      )}
+
+                      {role === "hr" && reg.status === "dept_confirmed" && (
+                        <button
+                          onClick={() => handleNotifyBoss(reg)}
+                          className="bg-amber-600 text-white text-xs font-semibold px-3 py-2 rounded-lg"
+                        >
+                          Trình Sếp phê duyệt
+                        </button>
+                      )}
+
+                      {role === "gatekeeper" && reg.status === "boss_approved" && (
+                        <button
+                          onClick={() =>
+                            updateStep(reg, "checked_in", "Bước 6 - Bảo vệ cho xe vào", "Xác nhận xe vào cổng", "gatekeeper", "Bảo vệ cổng")
+                          }
+                          className="bg-emerald-600 text-white text-xs font-semibold px-3 py-2 rounded-lg"
+                        >
+                          Cho xe vào cổng
+                        </button>
+                      )}
+
+                      {role === "gatekeeper" && reg.status === "checked_in" && (
+                        <button
+                          onClick={() =>
+                            updateStep(reg, "checked_out", "Bước 6 - Bảo vệ xác nhận xe ra", "Xác nhận xe rời cổng", "gatekeeper", "Bảo vệ cổng")
+                          }
+                          className="bg-slate-800 text-white text-xs font-semibold px-3 py-2 rounded-lg"
+                        >
+                          Xác nhận xe ra
+                        </button>
+                      )}
+
+                      {role === "admin" && (
+                        <button
+                          onClick={() => handleDeleteRegistration(reg)}
+                          className="bg-red-600 hover:bg-red-700 text-white text-xs font-semibold px-3 py-2 rounded-lg"
+                        >
+                          Xóa phiếu
+                        </button>
+                      )}
+                    </div>
                   </div>
 
-                  {/* Nút hành động theo từng vai trò */}
-                  <div className="flex flex-wrap gap-2">
-                    {role === "hr" && reg.status === "gate_registered" && (
-                      <button
-                        onClick={() =>
-                          updateStep(reg, "hr_confirmed", "Bước 2 - Nhân sự kiểm tra", "Xác nhận thông tin hợp lệ", "hr", "Nhân sự")
-                        }
-                        className="bg-blue-600 text-white text-xs font-semibold px-3 py-2 rounded-lg"
-                      >
-                        Nhân sự xác nhận
-                      </button>
-                    )}
-
-                    {role === "department" && reg.status === "hr_confirmed" && (
-                      <button
-                        onClick={() =>
-                          updateStep(reg, "dept_confirmed", "Bước 3 - Bộ phận xác nhận", "Bộ phận đồng ý tiếp nhận", "department", reg.target_department || "Bộ phận")
-                        }
-                        className="bg-indigo-600 text-white text-xs font-semibold px-3 py-2 rounded-lg"
-                      >
-                        Bộ phận xác nhận
-                      </button>
-                    )}
-
-                    {role === "hr" && reg.status === "dept_confirmed" && (
-                      <button
-                        onClick={() => handleNotifyBoss(reg)}
-                        className="bg-amber-600 text-white text-xs font-semibold px-3 py-2 rounded-lg"
-                      >
-                        Trình Sếp phê duyệt
-                      </button>
-                    )}
-
-                    {role === "gatekeeper" && reg.status === "boss_approved" && (
-                      <button
-                        onClick={() =>
-                          updateStep(reg, "checked_in", "Bước 6 - Bảo vệ cho xe vào", "Xác nhận xe vào cổng", "gatekeeper", "Bảo vệ cổng")
-                        }
-                        className="bg-emerald-600 text-white text-xs font-semibold px-3 py-2 rounded-lg"
-                      >
-                        Cho xe vào cổng
-                      </button>
-                    )}
-
-                    {role === "gatekeeper" && reg.status === "checked_in" && (
-                      <button
-                        onClick={() =>
-                          updateStep(reg, "checked_out", "Bước 6 - Bảo vệ xác nhận xe ra", "Xác nhận xe rời cổng", "gatekeeper", "Bảo vệ cổng")
-                        }
-                        className="bg-slate-800 text-white text-xs font-semibold px-3 py-2 rounded-lg"
-                      >
-                        Xác nhận xe ra
-                      </button>
-                    )}
-
-                    {role === "admin" && (
-                      <button
-                        onClick={() => handleDeleteRegistration(reg)}
-                        className="bg-red-600 hover:bg-red-700 text-white text-xs font-semibold px-3 py-2 rounded-lg"
-                      >
-                        Xóa phiếu
-                      </button>
-                    )}
-                  </div>
+                  {/* Form nhập lý do khi Bộ phận bấm Từ chối */}
+                  {role === "department" && reg.status === "hr_confirmed" && isRejectingThis && (
+                    <form
+                      onSubmit={(e) => handleDepartmentReject(e, reg)}
+                      className="bg-rose-50 border border-rose-200 rounded-xl p-3 flex flex-col sm:flex-row gap-2"
+                    >
+                      <input
+                        type="text"
+                        placeholder="Nhập lý do bộ phận từ chối (bắt buộc)..."
+                        value={deptRejectReason}
+                        onChange={(e) => setDeptRejectReason(e.target.value)}
+                        className="flex-1 border border-rose-300 bg-white rounded-lg px-3 py-2 text-sm"
+                        autoFocus
+                      />
+                      <div className="flex gap-2">
+                        <button
+                          type="submit"
+                          className="bg-rose-700 hover:bg-rose-800 text-white text-xs font-semibold px-4 py-2 rounded-lg"
+                        >
+                          Xác nhận từ chối
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setRejectingId(null);
+                            setDeptRejectReason("");
+                          }}
+                          className="bg-white border text-slate-700 text-xs font-semibold px-3 py-2 rounded-lg"
+                        >
+                          Hủy
+                        </button>
+                      </div>
+                    </form>
+                  )}
                 </div>
               );
             })
