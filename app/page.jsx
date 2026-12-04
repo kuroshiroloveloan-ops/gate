@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import * as XLSX from "xlsx";
 import { supabase } from "../lib/supabase";
 
@@ -67,6 +67,61 @@ export default function HomePage() {
     };
   }, []);
 
+  // Danh sách xe cũ: ưu tiên xe đã từng vào cổng / đóng hàng (checked_in, checked_out); nếu chưa có thì lấy các phiếu đã đăng ký
+  const savedVehicles = useMemo(() => {
+    const visited = registrations.filter(
+      (r) => r.status === "checked_in" || r.status === "checked_out" || Boolean(r.check_in_time)
+    );
+    const sourceList = visited.length > 0 ? visited : registrations;
+
+    const mapByPlate = new Map();
+    for (const item of sourceList) {
+      const key = (item.plate_number || "").trim().toUpperCase();
+      if (!key) continue;
+      if (!mapByPlate.has(key)) {
+        mapByPlate.set(key, item);
+      }
+    }
+    return Array.from(mapByPlate.values());
+  }, [registrations]);
+
+  function applyVehiclePreset(record) {
+    if (!record) return;
+    setPlateNumber((record.plate_number || "").toUpperCase());
+    if (record.vehicle_type && VEHICLE_TYPES.includes(record.vehicle_type)) {
+      setVehicleType(record.vehicle_type);
+    }
+    if (record.target_department && DEPARTMENTS.includes(record.target_department)) {
+      setTargetDepartment(record.target_department);
+    }
+    setDriverName(record.driver_name || "");
+    setDriverPhone(record.driver_phone || "");
+    setCompanyName(record.company_name || "");
+    setPurpose(record.purpose || "");
+  }
+
+  function handlePlateChange(value) {
+    const upper = value.toUpperCase();
+    setPlateNumber(upper);
+
+    // Nếu người dùng gõ hoặc chọn đúng biển số xe cũ trong datalist thì tự điền thông tin
+    const matched = savedVehicles.find(
+      (v) => (v.plate_number || "").trim().toUpperCase() === upper.trim()
+    );
+    if (matched) {
+      if (matched.vehicle_type && VEHICLE_TYPES.includes(matched.vehicle_type)) {
+        setVehicleType(matched.vehicle_type);
+      }
+      if (matched.target_department && DEPARTMENTS.includes(matched.target_department)) {
+        setTargetDepartment(matched.target_department);
+      }
+      setDriverName(matched.driver_name || "");
+      setDriverPhone(matched.driver_phone || "");
+      setCompanyName(matched.company_name || "");
+      setPurpose(matched.purpose || "");
+    }
+  }
+
   async function fetchRegistrations() {
     const { data } = await supabase
       .from("vehicle_registrations")
@@ -125,10 +180,12 @@ export default function HomePage() {
       }
 
       const approvalToken = Math.random().toString(36).slice(2) + Date.now().toString(36);
+      const ticketCode = `XE-${new Date().toISOString().slice(2, 10).replace(/-/g, "")}-${Math.floor(1000 + Math.random() * 9000)}`;
 
       const { data: inserted, error: insertErr } = await supabase
         .from("vehicle_registrations")
         .insert({
+          ticket_code: ticketCode,
           plate_number: plateNumber.trim().toUpperCase(),
           vehicle_type: vehicleType,
           target_department: targetDepartment,
@@ -162,7 +219,7 @@ export default function HomePage() {
       setPurpose("");
       setPaperFile(null);
       fetchRegistrations();
-      alert("Đăng ký xe thành công!");
+      alert(`Đăng ký xe thành công! Mã phiếu: ${ticketCode}`);
     } catch (err) {
       alert("Lỗi đăng ký: " + err.message);
     } finally {
@@ -249,6 +306,7 @@ export default function HomePage() {
   function handleExportExcel() {
     const rows = registrations.map((r, idx) => ({
       STT: idx + 1,
+      "Mã phiếu": r.ticket_code || "",
       "Biển số xe": r.plate_number,
       "Loại xe": r.vehicle_type,
       "Bộ phận cần gặp": r.target_department || "",
@@ -301,15 +359,48 @@ export default function HomePage() {
         {/* Form Bước 1: Bảo vệ cổng */}
         {role === "gatekeeper" && (
           <form onSubmit={handleCreateRegistration} className="bg-white p-4 rounded-xl border space-y-3">
-            <h2 className="font-semibold text-slate-800">Bước 1: Đăng ký xe tại cổng</h2>
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+              <h2 className="font-semibold text-slate-800">Bước 1: Đăng ký xe tại cổng</h2>
+
+              {/* Chọn nhanh xe cũ đã từng vào / đóng hàng */}
+              {savedVehicles.length > 0 && (
+                <select
+                  aria-label="Chọn nhanh xe cũ đã từng vào"
+                  defaultValue=""
+                  onChange={(e) => {
+                    const found = savedVehicles.find((v) => String(v.id) === e.target.value);
+                    if (found) applyVehiclePreset(found);
+                  }}
+                  className="border border-blue-200 bg-blue-50 text-blue-900 rounded-lg px-3 py-1.5 text-xs font-medium"
+                >
+                  <option value="">-- Đề xuất nhanh xe cũ đã vào ({savedVehicles.length} xe) --</option>
+                  {savedVehicles.map((v) => (
+                    <option key={v.id} value={v.id}>
+                      {v.plate_number} - {v.company_name} ({v.driver_name || "Không tên"})
+                    </option>
+                  ))}
+                </select>
+              )}
+            </div>
+
             <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
               <input
                 type="text"
-                placeholder="Biển số xe (VD: 99C-123.45)"
+                list="saved-plates-list"
+                placeholder="Biển số xe (VD: 99G01279)"
                 value={plateNumber}
-                onChange={(e) => setPlateNumber(e.target.value)}
+                onChange={(e) => handlePlateChange(e.target.value)}
                 className="border rounded-lg px-3 py-2 text-sm bg-white"
               />
+              <datalist id="saved-plates-list">
+                {savedVehicles.map((v) => (
+                  <option
+                    key={v.id}
+                    value={v.plate_number}
+                    label={`${v.company_name} - ${v.driver_name || ""} (${v.purpose || ""})`}
+                  />
+                ))}
+              </datalist>
 
               <select
                 aria-label="Loại xe"
@@ -444,6 +535,11 @@ export default function HomePage() {
                   <div className="space-y-1 text-sm">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="text-base font-bold text-blue-700">{reg.plate_number}</span>
+                      {reg.ticket_code && (
+                        <span className="text-xs font-mono bg-slate-100 text-slate-600 px-2 py-0.5 rounded">
+                          {reg.ticket_code}
+                        </span>
+                      )}
                       <span className={`text-xs font-semibold px-2.5 py-0.5 rounded-full ${badge.color}`}>
                         {badge.text}
                       </span>
