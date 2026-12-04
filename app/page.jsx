@@ -676,15 +676,15 @@ export default function HomePage() {
   }
 
   return (
-    <div className="min-h-screen bg-slate-50 p-3 md:p-6">
-      <div className="max-w-5xl mx-auto space-y-4">
+    <div className="min-h-screen bg-slate-50 p-3.5 sm:p-5 md:p-6">
+      <div className="max-w-5xl mx-auto space-y-4 sm:space-y-5">
         {/* Header */}
-        <div className="bg-white p-4 rounded-xl border flex flex-col md:flex-row md:items-center md:justify-between gap-3">
+        <div className="bg-white p-4 sm:p-5 rounded-xl border flex flex-col md:flex-row md:items-center md:justify-between gap-3.5">
           <div>
-            <h1 className="text-lg md:text-xl font-bold text-slate-900">Kiểm Soát Xe Ra Vào Cổng</h1>
-            <p className="text-xs text-slate-500">Quy trình phê duyệt 6 bước &amp; đồng bộ realtime</p>
+            <h1 className="text-xl sm:text-2xl font-bold text-slate-900">Kiểm Soát Xe Ra Vào Cổng</h1>
+            <p className="text-sm sm:text-xs text-slate-500 mt-0.5">Quy trình phê duyệt 6 bước &amp; đồng bộ realtime</p>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
             <select
               value={role}
               onChange={(e) => {
@@ -695,7 +695,7 @@ export default function HomePage() {
                 setReturningId(null);
                 setHrReworkNote("");
               }}
-              className="flex-1 sm:flex-none border rounded-lg px-3 py-2 text-sm font-medium bg-white"
+              className="border rounded-lg px-3.5 py-2.5 sm:py-2 text-base sm:text-sm font-medium bg-white"
             >
               <option value="gatekeeper">Vai trò: Bảo vệ cổng</option>
               <option value="hr">Vai trò: Nhân sự</option>
@@ -704,7 +704,7 @@ export default function HomePage() {
             </select>
             <button
               onClick={handleExportExcel}
-              className="bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold px-3.5 py-2 rounded-lg"
+              className="bg-emerald-600 hover:bg-emerald-700 text-white text-base sm:text-sm font-semibold px-4 py-2.5 sm:py-2 rounded-lg"
             >
               Xuất Excel (.xlsx)
             </button>
@@ -713,9 +713,9 @@ export default function HomePage() {
 
         {/* Form Bước 1: Bảo vệ cổng */}
         {role === "gatekeeper" && (
-          <form onSubmit={handleCreateRegistration} className="bg-white p-4 rounded-xl border space-y-3">
-            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
-              <h2 className="font-semibold text-slate-800">
+          <form onSubmit={handleCreateRegistration} className="bg-white p-4 sm:p-5 rounded-xl border space-y-3.5">
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
+              <h2 className="text-base sm:text-lg font-semibold text-slate-800">
                 {resubmitFromId ? "Bước 1: Đăng ký lại xe (sau phản hồi)" : "Bước 1: Đăng ký xe tại cổng"}
               </h2>
 
@@ -727,7 +727,7 @@ export default function HomePage() {
                     const found = savedVehicles.find((v) => String(v.id) === e.target.value);
                     if (found) applyVehiclePreset(found);
                   }}
-                  className="border border-blue-200 bg-blue-50 text-blue-900 rounded-lg px-3 py-1.5 text-xs font-medium"
+                  className="border border-blue-200 bg-blue-50 text-blue-900 rounded-lg px-3.5 py-2.5 sm:py-1.5 text-sm sm:text-xs font-medium"
                 >
                   <option value="">-- Đề xuất nhanh xe cũ đã vào ({savedVehicles.length} xe) --</option>
                   {savedVehicles.map((v) => (
@@ -740,7 +740,7 @@ export default function HomePage() {
             </div>
 
             {reworkFeedbackBanner && (
-              <div className="bg-orange-50 border border-orange-300 text-orange-900 rounded-xl p-3 text-xs flex items-start justify-between gap-2">
+              <div className="bg-orange-50 border border-orange-300 text-orange-900 rounded-xl p-3.5 text-sm sm:text-xs flex items-start justify-between gap-2">
                 <div>
                   <b>Nội dung yêu cầu sửa / đăng ký lại:</b> {reworkFeedbackBanner}
                 </div>
@@ -764,7 +764,7 @@ export default function HomePage() {
                 placeholder="Biển số xe (VD: 99G01279)"
                 value={plateNumber}
                 onChange={(e) => handlePlateChange(e.target.value)}
-                className="border rounded-lg px-3 py-2 text-sm bg-white"
+                className="border rounded-lg px-3.5 py-3 sm:py-2 text-base sm:text-sm bg-white"
               />
               <datalist id="saved-plates-list">
                 {savedVehicles.map((v) => (
@@ -780,7 +780,7 @@ export default function HomePage() {
                 aria-label="Loại xe"
                 value={vehicleType}
                 onChange={(e) => setVehicleType(e.target.value)}
-                className="border rounded-lg px-3 py-2 text-sm bg-white"
+                className="border rounded-lg px-3.5 py-3 sm:py-2 text-base sm:text-sm bg-white"
               >
                 {VEHICLE_TYPES.map((type) => (
                   <option key={type} value={type}>
@@ -793,7 +793,7 @@ export default function HomePage() {
                 aria-label="Bộ phận cần gặp"
                 value={targetDepartment}
                 onChange={(e) => setTargetDepartment(e.target.value)}
-                className="border rounded-lg px-3 py-2 text-sm bg-white"
+                className="border rounded-lg px-3.5 py-3 sm:py-2 text-base sm:text-sm bg-white"
               >
                 {DEPARTMENTS.map((dept) => (
                   <option key={dept} value={dept}>
@@ -807,7 +807,7 @@ export default function HomePage() {
                 placeholder="Tên tài xế"
                 value={driverName}
                 onChange={(e) => setDriverName(e.target.value)}
-                className="border rounded-lg px-3 py-2 text-sm bg-white"
+                className="border rounded-lg px-3.5 py-3 sm:py-2 text-base sm:text-sm bg-white"
               />
 
               <input
@@ -815,7 +815,7 @@ export default function HomePage() {
                 placeholder="SĐT tài xế"
                 value={driverPhone}
                 onChange={(e) => setDriverPhone(e.target.value)}
-                className="border rounded-lg px-3 py-2 text-sm bg-white"
+                className="border rounded-lg px-3.5 py-3 sm:py-2 text-base sm:text-sm bg-white"
               />
 
               <input
@@ -823,7 +823,7 @@ export default function HomePage() {
                 placeholder="Công ty / Đơn vị vận tải"
                 value={companyName}
                 onChange={(e) => setCompanyName(e.target.value)}
-                className="border rounded-lg px-3 py-2 text-sm bg-white"
+                className="border rounded-lg px-3.5 py-3 sm:py-2 text-base sm:text-sm bg-white"
               />
             </div>
 
@@ -833,7 +833,7 @@ export default function HomePage() {
                 placeholder="Mục đích vào cổng"
                 value={purpose}
                 onChange={(e) => setPurpose(e.target.value)}
-                className="w-full border rounded-lg px-3 py-2 text-sm bg-white"
+                className="w-full border rounded-lg px-3.5 py-3 sm:py-2 text-base sm:text-sm bg-white"
               />
             </div>
 
@@ -847,7 +847,7 @@ export default function HomePage() {
               <button
                 type="submit"
                 disabled={submitting}
-                className="bg-blue-600 hover:bg-blue-700 text-white font-semibold px-5 py-2 rounded-lg text-sm"
+                className="bg-blue-600 hover:bg-blue-700 text-white font-semibold px-5 py-3 sm:py-2 rounded-lg text-base sm:text-sm"
               >
                 {submitting ? "Đang gửi..." : resubmitFromId ? "Gửi đăng ký lại" : "Gửi đăng ký"}
               </button>
@@ -857,44 +857,44 @@ export default function HomePage() {
 
         {/* Cấu hình Admin */}
         {role === "admin" && (
-          <form onSubmit={handleSaveSettings} className="bg-white p-4 rounded-xl border space-y-3">
-            <h2 className="font-semibold text-slate-800">Cấu hình thông báo WxPusher</h2>
+          <form onSubmit={handleSaveSettings} className="bg-white p-4 sm:p-5 rounded-xl border space-y-3">
+            <h2 className="text-base sm:text-lg font-semibold text-slate-800">Cấu hình thông báo WxPusher</h2>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               <div>
-                <label className="block text-xs font-medium text-slate-600 mb-1">WXPUSHER_APP_TOKEN</label>
+                <label className="block text-sm sm:text-xs font-medium text-slate-600 mb-1">WXPUSHER_APP_TOKEN</label>
                 <input
                   type="text"
                   placeholder="AT_..."
                   value={appToken}
                   onChange={(e) => setAppToken(e.target.value)}
-                  className="w-full border rounded-lg px-3 py-2 text-sm"
+                  className="w-full border rounded-lg px-3.5 py-3 sm:py-2 text-base sm:text-sm"
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-slate-600 mb-1">WXPUSHER_BOSS_UID</label>
+                <label className="block text-sm sm:text-xs font-medium text-slate-600 mb-1">WXPUSHER_BOSS_UID</label>
                 <input
                   type="text"
                   placeholder="UID_..."
                   value={bossUid}
                   onChange={(e) => setBossUid(e.target.value)}
-                  className="w-full border rounded-lg px-3 py-2 text-sm"
+                  className="w-full border rounded-lg px-3.5 py-3 sm:py-2 text-base sm:text-sm"
                 />
               </div>
             </div>
             <button
               type="submit"
               disabled={savingSettings}
-              className="bg-slate-900 text-white text-sm font-semibold px-4 py-2 rounded-lg"
+              className="bg-slate-900 text-white text-base sm:text-sm font-semibold px-4 py-2.5 sm:py-2 rounded-lg"
             >
               {savingSettings ? "Đang lưu..." : "Lưu cấu hình"}
             </button>
           </form>
         )}
 
-        {/* Bộ lọc nhanh theo từng bộ phận (gọn trên điện thoại) */}
-        <div className="bg-white p-3 rounded-xl border space-y-2">
+        {/* Bộ lọc nhanh theo từng bộ phận */}
+        <div className="bg-white p-3.5 sm:p-4 rounded-xl border space-y-2.5">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-slate-600">Lọc theo bộ phận:</span>
+            <span className="text-sm sm:text-xs font-semibold text-slate-700">Lọc theo bộ phận:</span>
             {departmentFilter !== "ALL" && (
               <button
                 type="button"
@@ -902,20 +902,20 @@ export default function HomePage() {
                   setDepartmentFilter("ALL");
                   setSelectedIds([]);
                 }}
-                className="text-xs text-blue-600 underline font-medium"
+                className="text-sm sm:text-xs text-blue-600 underline font-medium"
               >
                 Xem tất cả
               </button>
             )}
           </div>
-          <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+          <div className="flex items-center gap-2 overflow-x-auto pb-1">
             <button
               type="button"
               onClick={() => {
                 setDepartmentFilter("ALL");
                 setSelectedIds([]);
               }}
-              className={`shrink-0 px-3 py-1.5 rounded-full text-xs font-semibold transition ${
+              className={`shrink-0 px-3.5 py-2 sm:px-3 sm:py-1.5 rounded-full text-sm sm:text-xs font-semibold transition ${
                 departmentFilter === "ALL"
                   ? "bg-slate-900 text-white"
                   : "bg-slate-100 text-slate-700 hover:bg-slate-200"
@@ -934,7 +934,7 @@ export default function HomePage() {
                     setDepartmentFilter(dept);
                     setSelectedIds([]);
                   }}
-                  className={`shrink-0 px-3 py-1.5 rounded-full text-xs font-semibold transition ${
+                  className={`shrink-0 px-3.5 py-2 sm:px-3 sm:py-1.5 rounded-full text-sm sm:text-xs font-semibold transition ${
                     active
                       ? "bg-blue-600 text-white"
                       : "bg-slate-100 text-slate-700 hover:bg-slate-200"
@@ -949,12 +949,12 @@ export default function HomePage() {
 
         {/* Thanh chọn nhiều xe & thao tác hàng loạt */}
         {selectableRegistrations.length > 0 && (
-          <div className="bg-white p-3.5 rounded-xl border flex flex-col md:flex-row md:items-center md:justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-2 text-xs">
+          <div className="bg-white p-4 rounded-xl border flex flex-col md:flex-row md:items-center md:justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2 text-sm sm:text-xs">
               <button
                 type="button"
                 onClick={handleSelectAllEligible}
-                className="bg-slate-100 hover:bg-slate-200 text-slate-800 font-semibold px-3 py-1.5 rounded-lg"
+                className="bg-slate-100 hover:bg-slate-200 text-slate-800 font-semibold px-3.5 py-2 sm:px-3 sm:py-1.5 rounded-lg"
               >
                 Chọn tất cả ({selectableRegistrations.length} xe)
               </button>
@@ -962,7 +962,7 @@ export default function HomePage() {
                 <button
                   type="button"
                   onClick={handleClearSelection}
-                  className="bg-white border hover:bg-slate-50 text-slate-600 font-semibold px-3 py-1.5 rounded-lg"
+                  className="bg-white border hover:bg-slate-50 text-slate-600 font-semibold px-3.5 py-2 sm:px-3 sm:py-1.5 rounded-lg"
                 >
                   Bỏ chọn
                 </button>
@@ -979,7 +979,7 @@ export default function HomePage() {
                     type="button"
                     disabled={bulkProcessing || selectedIds.length === 0}
                     onClick={() => handleBulkAction("hr_confirm")}
-                    className="bg-blue-600 hover:bg-blue-700 disabled:opacity-40 text-white text-xs font-semibold px-3 py-2 rounded-lg"
+                    className="bg-blue-600 hover:bg-blue-700 disabled:opacity-40 text-white text-sm sm:text-xs font-semibold px-3.5 py-2.5 sm:px-3 sm:py-2 rounded-lg"
                   >
                     {bulkProcessing ? "Đang xử lý..." : "Nhân sự xác nhận xe đã chọn"}
                   </button>
@@ -987,7 +987,7 @@ export default function HomePage() {
                     type="button"
                     disabled={bulkProcessing || selectedIds.length === 0}
                     onClick={() => handleBulkAction("hr_notify_boss")}
-                    className="bg-amber-600 hover:bg-amber-700 disabled:opacity-40 text-white text-xs font-semibold px-3 py-2 rounded-lg"
+                    className="bg-amber-600 hover:bg-amber-700 disabled:opacity-40 text-white text-sm sm:text-xs font-semibold px-3.5 py-2.5 sm:px-3 sm:py-2 rounded-lg"
                   >
                     {bulkProcessing ? "Đang gửi..." : "Gửi yêu cầu trình Sếp tất cả đã chọn"}
                   </button>
@@ -999,7 +999,7 @@ export default function HomePage() {
                   type="button"
                   disabled={bulkProcessing || selectedIds.length === 0}
                   onClick={() => handleBulkAction("dept_confirm")}
-                  className="bg-indigo-600 hover:bg-indigo-700 disabled:opacity-40 text-white text-xs font-semibold px-3 py-2 rounded-lg"
+                  className="bg-indigo-600 hover:bg-indigo-700 disabled:opacity-40 text-white text-sm sm:text-xs font-semibold px-3.5 py-2.5 sm:px-3 sm:py-2 rounded-lg"
                 >
                   {bulkProcessing ? "Đang xử lý..." : "Bộ phận xác nhận xe đã chọn"}
                 </button>
@@ -1011,7 +1011,7 @@ export default function HomePage() {
                     type="button"
                     disabled={bulkProcessing || selectedIds.length === 0}
                     onClick={() => handleBulkAction("gate_check_in")}
-                    className="bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 text-white text-xs font-semibold px-3 py-2 rounded-lg"
+                    className="bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 text-white text-sm sm:text-xs font-semibold px-3.5 py-2.5 sm:px-3 sm:py-2 rounded-lg"
                   >
                     {bulkProcessing ? "Đang xử lý..." : "Cho vào cổng xe đã chọn"}
                   </button>
@@ -1019,7 +1019,7 @@ export default function HomePage() {
                     type="button"
                     disabled={bulkProcessing || selectedIds.length === 0}
                     onClick={() => handleBulkAction("gate_check_out")}
-                    className="bg-slate-800 hover:bg-slate-900 disabled:opacity-40 text-white text-xs font-semibold px-3 py-2 rounded-lg"
+                    className="bg-slate-800 hover:bg-slate-900 disabled:opacity-40 text-white text-sm sm:text-xs font-semibold px-3.5 py-2.5 sm:px-3 sm:py-2 rounded-lg"
                   >
                     {bulkProcessing ? "Đang xử lý..." : "Xác nhận xe ra đã chọn"}
                   </button>
@@ -1031,7 +1031,7 @@ export default function HomePage() {
                   type="button"
                   disabled={bulkProcessing || selectedIds.length === 0}
                   onClick={() => handleBulkAction("admin_delete")}
-                  className="bg-red-600 hover:bg-red-700 disabled:opacity-40 text-white text-xs font-semibold px-3 py-2 rounded-lg"
+                  className="bg-red-600 hover:bg-red-700 disabled:opacity-40 text-white text-sm sm:text-xs font-semibold px-3.5 py-2.5 sm:px-3 sm:py-2 rounded-lg"
                 >
                   {bulkProcessing ? "Đang xóa..." : "Xóa phiếu đã chọn"}
                 </button>
@@ -1041,13 +1041,13 @@ export default function HomePage() {
         )}
 
         {/* Danh sách phiếu xe */}
-        <div className="space-y-3">
+        <div className="space-y-3.5">
           {loading ? (
-            <div className="bg-white p-6 rounded-xl border text-center text-sm text-slate-500">
+            <div className="bg-white p-6 rounded-xl border text-center text-base sm:text-sm text-slate-500">
               Đang tải dữ liệu...
             </div>
           ) : filteredRegistrations.length === 0 ? (
-            <div className="bg-white p-6 rounded-xl border text-center text-sm text-slate-500">
+            <div className="bg-white p-6 rounded-xl border text-center text-base sm:text-sm text-slate-500">
               {departmentFilter === "ALL"
                 ? "Chưa có phiếu đăng ký xe nào."
                 : `Chưa có phiếu đăng ký xe nào thuộc bộ phận ${departmentFilter}.`}
@@ -1070,11 +1070,11 @@ export default function HomePage() {
               return (
                 <div
                   key={reg.id}
-                  className={`bg-white p-4 rounded-xl border space-y-3 ${
+                  className={`bg-white p-4 sm:p-5 rounded-xl border space-y-3.5 ${
                     isChecked ? "ring-2 ring-blue-500 border-blue-300" : ""
                   }`}
                 >
-                  <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3">
+                  <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3.5">
                     <div className="flex items-start gap-3">
                       {eligible && (
                         <input
@@ -1082,34 +1082,34 @@ export default function HomePage() {
                           aria-label={`Chọn xe ${reg.plate_number}`}
                           checked={isChecked}
                           onChange={() => toggleSelectOne(reg.id)}
-                          className="mt-1 h-4 w-4 rounded border-slate-300 text-blue-600 cursor-pointer"
+                          className="mt-1.5 h-5 w-5 sm:h-4 sm:w-4 rounded border-slate-300 text-blue-600 cursor-pointer shrink-0"
                         />
                       )}
 
-                      <div className="space-y-1 text-sm">
+                      <div className="space-y-1.5 text-base sm:text-sm leading-relaxed">
                         <div className="flex flex-wrap items-center gap-2">
-                          <span className="text-base font-bold text-blue-700">{reg.plate_number}</span>
+                          <span className="text-lg sm:text-base font-bold text-blue-700">{reg.plate_number}</span>
                           {reg.ticket_code && (
-                            <span className="text-xs font-mono bg-slate-100 text-slate-600 px-2 py-0.5 rounded">
+                            <span className="text-xs font-mono bg-slate-100 text-slate-600 px-2.5 py-1 sm:px-2 sm:py-0.5 rounded">
                               {reg.ticket_code}
                             </span>
                           )}
-                          <span className={`text-xs font-semibold px-2.5 py-0.5 rounded-full ${badge.color}`}>
+                          <span className={`text-xs font-semibold px-3 py-1 sm:px-2.5 sm:py-0.5 rounded-full ${badge.color}`}>
                             {badge.text}
                           </span>
-                          <span className="text-xs bg-slate-100 text-slate-700 px-2 py-0.5 rounded">
+                          <span className="text-xs bg-slate-100 text-slate-700 px-2.5 py-1 sm:px-2 sm:py-0.5 rounded">
                             {reg.vehicle_type}
                           </span>
                           {reg.target_department && (
-                            <span className="text-xs bg-slate-100 text-slate-700 px-2 py-0.5 rounded">
+                            <span className="text-xs bg-slate-100 text-slate-700 px-2.5 py-1 sm:px-2 sm:py-0.5 rounded">
                               BP: {reg.target_department}
                             </span>
                           )}
                         </div>
-                        <p className="text-slate-700">
+                        <p className="text-slate-800">
                           <b>Công ty:</b> {reg.company_name} | <b>Tài xế:</b> {reg.driver_name} ({reg.driver_phone})
                         </p>
-                        <p className="text-slate-700">
+                        <p className="text-slate-800">
                           <b>Mục đích:</b> {reg.purpose}
                         </p>
                         {reg.reject_reason && (
@@ -1127,7 +1127,7 @@ export default function HomePage() {
                             href={reg.paper_form_url}
                             target="_blank"
                             rel="noreferrer"
-                            className="inline-block text-xs text-blue-600 underline"
+                            className="inline-block text-sm sm:text-xs text-blue-600 underline py-0.5"
                           >
                             Xem ảnh tờ khai
                           </a>
@@ -1152,7 +1152,7 @@ export default function HomePage() {
                               alert("Lỗi cập nhật: " + err.message);
                             }
                           }}
-                          className="bg-blue-600 text-white text-xs font-semibold px-3 py-2 rounded-lg"
+                          className="bg-blue-600 text-white text-sm sm:text-xs font-semibold px-4 py-2.5 sm:px-3 sm:py-2 rounded-lg"
                         >
                           Nhân sự xác nhận
                         </button>
@@ -1178,7 +1178,7 @@ export default function HomePage() {
                                 alert("Lỗi cập nhật: " + err.message);
                               }
                             }}
-                            className="bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold px-3 py-2 rounded-lg"
+                            className="bg-indigo-600 hover:bg-indigo-700 text-white text-sm sm:text-xs font-semibold px-4 py-2.5 sm:px-3 sm:py-2 rounded-lg"
                           >
                             Bộ phận xác nhận
                           </button>
@@ -1194,7 +1194,7 @@ export default function HomePage() {
                                 setDeptRejectReason(reg.reject_reason || "");
                               }
                             }}
-                            className="bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold px-3 py-2 rounded-lg"
+                            className="bg-rose-600 hover:bg-rose-700 text-white text-sm sm:text-xs font-semibold px-4 py-2.5 sm:px-3 sm:py-2 rounded-lg"
                           >
                             Từ chối
                           </button>
@@ -1216,7 +1216,7 @@ export default function HomePage() {
                               );
                             }
                           }}
-                          className="bg-orange-600 hover:bg-orange-700 text-white text-xs font-semibold px-3 py-2 rounded-lg"
+                          className="bg-orange-600 hover:bg-orange-700 text-white text-sm sm:text-xs font-semibold px-4 py-2.5 sm:px-3 sm:py-2 rounded-lg"
                         >
                           Yêu cầu Bảo vệ đăng ký lại
                         </button>
@@ -1226,7 +1226,7 @@ export default function HomePage() {
                         <button
                           type="button"
                           onClick={() => applyVehiclePreset(reg, { isRework: true })}
-                          className="bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold px-3 py-2 rounded-lg"
+                          className="bg-amber-600 hover:bg-amber-700 text-white text-sm sm:text-xs font-semibold px-4 py-2.5 sm:px-3 sm:py-2 rounded-lg"
                         >
                           Sửa &amp; đăng ký lại
                         </button>
@@ -1235,7 +1235,7 @@ export default function HomePage() {
                       {role === "hr" && reg.status === "dept_confirmed" && (
                         <button
                           onClick={() => handleNotifyBoss(reg)}
-                          className="bg-amber-600 text-white text-xs font-semibold px-3 py-2 rounded-lg"
+                          className="bg-amber-600 text-white text-sm sm:text-xs font-semibold px-4 py-2.5 sm:px-3 sm:py-2 rounded-lg"
                         >
                           Trình Sếp phê duyệt
                         </button>
@@ -1257,7 +1257,7 @@ export default function HomePage() {
                               alert("Lỗi cập nhật: " + err.message);
                             }
                           }}
-                          className="bg-emerald-600 text-white text-xs font-semibold px-3 py-2 rounded-lg"
+                          className="bg-emerald-600 text-white text-sm sm:text-xs font-semibold px-4 py-2.5 sm:px-3 sm:py-2 rounded-lg"
                         >
                           Cho xe vào cổng
                         </button>
@@ -1279,7 +1279,7 @@ export default function HomePage() {
                               alert("Lỗi cập nhật: " + err.message);
                             }
                           }}
-                          className="bg-slate-800 text-white text-xs font-semibold px-3 py-2 rounded-lg"
+                          className="bg-slate-800 text-white text-sm sm:text-xs font-semibold px-4 py-2.5 sm:px-3 sm:py-2 rounded-lg"
                         >
                           Xác nhận xe ra
                         </button>
@@ -1288,7 +1288,7 @@ export default function HomePage() {
                       {role === "admin" && (
                         <button
                           onClick={() => handleDeleteRegistration(reg)}
-                          className="bg-red-600 hover:bg-red-700 text-white text-xs font-semibold px-3 py-2 rounded-lg"
+                          className="bg-red-600 hover:bg-red-700 text-white text-sm sm:text-xs font-semibold px-4 py-2.5 sm:px-3 sm:py-2 rounded-lg"
                         >
                           Xóa phiếu
                         </button>
@@ -1299,20 +1299,20 @@ export default function HomePage() {
                   {role === "department" && reg.status === "hr_confirmed" && isRejectingThis && (
                     <form
                       onSubmit={(e) => handleDepartmentReject(e, reg)}
-                      className="bg-rose-50 border border-rose-200 rounded-xl p-3 flex flex-col sm:flex-row gap-2"
+                      className="bg-rose-50 border border-rose-200 rounded-xl p-3.5 flex flex-col sm:flex-row gap-2.5"
                     >
                       <input
                         type="text"
                         placeholder="Nhập lý do bộ phận từ chối (bắt buộc)..."
                         value={deptRejectReason}
                         onChange={(e) => setDeptRejectReason(e.target.value)}
-                        className="flex-1 border border-rose-300 bg-white rounded-lg px-3 py-2 text-sm"
+                        className="flex-1 border border-rose-300 bg-white rounded-lg px-3.5 py-2.5 sm:py-2 text-base sm:text-sm"
                         autoFocus
                       />
                       <div className="flex gap-2">
                         <button
                           type="submit"
-                          className="bg-rose-700 hover:bg-rose-800 text-white text-xs font-semibold px-4 py-2 rounded-lg"
+                          className="bg-rose-700 hover:bg-rose-800 text-white text-sm sm:text-xs font-semibold px-4 py-2.5 sm:py-2 rounded-lg"
                         >
                           Xác nhận từ chối
                         </button>
@@ -1322,7 +1322,7 @@ export default function HomePage() {
                             setRejectingId(null);
                             setDeptRejectReason("");
                           }}
-                          className="bg-white border text-slate-700 text-xs font-semibold px-3 py-2 rounded-lg"
+                          className="bg-white border text-slate-700 text-sm sm:text-xs font-semibold px-3.5 py-2.5 sm:px-3 sm:py-2 rounded-lg"
                         >
                           Hủy
                         </button>
@@ -1333,20 +1333,20 @@ export default function HomePage() {
                   {canHrSendBackToGate && isReturningThis && (
                     <form
                       onSubmit={(e) => handleHrReturnToGate(e, reg)}
-                      className="bg-orange-50 border border-orange-200 rounded-xl p-3 flex flex-col sm:flex-row gap-2"
+                      className="bg-orange-50 border border-orange-200 rounded-xl p-3.5 flex flex-col sm:flex-row gap-2.5"
                     >
                       <input
                         type="text"
                         placeholder="Nhập yêu cầu cho Bảo vệ (VD: Kiểm tra lại biển số/tên lái xe với lái xe rồi đăng ký mới)..."
                         value={hrReworkNote}
                         onChange={(e) => setHrReworkNote(e.target.value)}
-                        className="flex-1 border border-orange-300 bg-white rounded-lg px-3 py-2 text-sm"
+                        className="flex-1 border border-orange-300 bg-white rounded-lg px-3.5 py-2.5 sm:py-2 text-base sm:text-sm"
                         autoFocus
                       />
                       <div className="flex gap-2">
                         <button
                           type="submit"
-                          className="bg-orange-700 hover:bg-orange-800 text-white text-xs font-semibold px-4 py-2 rounded-lg"
+                          className="bg-orange-700 hover:bg-orange-800 text-white text-sm sm:text-xs font-semibold px-4 py-2.5 sm:py-2 rounded-lg"
                         >
                           Gửi yêu cầu cho Bảo vệ
                         </button>
@@ -1356,7 +1356,7 @@ export default function HomePage() {
                             setReturningId(null);
                             setHrReworkNote("");
                           }}
-                          className="bg-white border text-slate-700 text-xs font-semibold px-3 py-2 rounded-lg"
+                          className="bg-white border text-slate-700 text-sm sm:text-xs font-semibold px-3.5 py-2.5 sm:px-3 sm:py-2 rounded-lg"
                         >
                           Hủy
                         </button>
