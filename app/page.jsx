@@ -45,12 +45,13 @@ function isEligibleForRole(reg, currentRole) {
 }
 
 export default function HomePage() {
-  const [role, setRole] = useState("gatekeeper");
+  const [role, setRole] = useState("gatekeeper"); // gatekeeper | hr | department | admin
   const [registrations, setRegistrations] = useState([]);
   const [loading, setLoading] = useState(true);
   const [selectedIds, setSelectedIds] = useState([]);
   const [bulkProcessing, setBulkProcessing] = useState(false);
 
+  // Form Bước 1: Bảo vệ cổng
   const [plateNumber, setPlateNumber] = useState("");
   const [vehicleType, setVehicleType] = useState("Xe Tải");
   const [targetDepartment, setTargetDepartment] = useState("Kinh Doanh");
@@ -64,12 +65,15 @@ export default function HomePage() {
   const [handledReworkIds, setHandledReworkIds] = useState([]);
   const [submitting, setSubmitting] = useState(false);
 
+  // Bộ phận từ chối kèm lý do
   const [rejectingId, setRejectingId] = useState(null);
   const [deptRejectReason, setDeptRejectReason] = useState("");
 
+  // Nhân sự trả lại / yêu cầu Bảo vệ đăng ký lại kèm ghi chú
   const [returningId, setReturningId] = useState(null);
   const [hrReworkNote, setHrReworkNote] = useState("");
 
+  // Cấu hình Admin (WxPusher)
   const [appToken, setAppToken] = useState("");
   const [bossUid, setBossUid] = useState("");
   const [savingSettings, setSavingSettings] = useState(false);
@@ -94,6 +98,7 @@ export default function HomePage() {
     };
   }, []);
 
+  // Giữ lại các ID vẫn còn tồn tại trong danh sách
   useEffect(() => {
     const validSet = new Set(registrations.map((r) => r.id));
     setSelectedIds((prev) => prev.filter((id) => validSet.has(id)));
@@ -133,7 +138,8 @@ export default function HomePage() {
   }
 
   function handleSelectAllEligible() {
-    setSelectedIds(selectableRegistrations.map((r) => r.id));
+    const ids = selectableRegistrations.map((r) => r.id);
+    setSelectedIds(ids);
   }
 
   function handleClearSelection() {
@@ -1055,6 +1061,7 @@ export default function HomePage() {
                       </div>
                     </div>
 
+                    {/* Nút hành động theo từng vai trò */}
                     <div className="flex flex-wrap gap-2">
                       {role === "hr" && reg.status === "gate_registered" && (
                         <button
@@ -1216,6 +1223,7 @@ export default function HomePage() {
                     </div>
                   </div>
 
+                  {/* Form nhập lý do khi Bộ phận bấm Từ chối */}
                   {role === "department" && reg.status === "hr_confirmed" && isRejectingThis && (
                     <form
                       onSubmit={(e) => handleDepartmentReject(e, reg)}
@@ -1250,6 +1258,7 @@ export default function HomePage() {
                     </form>
                   )}
 
+                  {/* Form Nhân sự phản hồi / yêu cầu Bảo vệ xác nhận lại với lái xe & đăng ký lại */}
                   {canHrSendBackToGate && isReturningThis && (
                     <form
                       onSubmit={(e) => handleHrReturnToGate(e, reg)}
