@@ -15,6 +15,28 @@ const DEPARTMENTS = [
   "Khách Của Sếp",
 ];
 
+const ROLE_PASSWORDS = {
+  gatekeeper: "Baove",
+  hr: "Nhansu",
+  admin: "Tranthienyuu123@",
+};
+
+const DEPARTMENT_PASSWORDS = {
+  "Kinh Doanh": "Kinhdoanh",
+  "Thu Mua": "Thumua",
+  "Công Trình": "Congtrinh",
+  "Sản Xuất": "Sanxuat",
+  "QA/QC": "Qaqc",
+  "Khách Của Sếp": "Khachcuasep",
+};
+
+const ROLE_LABELS = {
+  gatekeeper: "Bảo vệ cổng",
+  hr: "Nhân sự",
+  department: "Bộ phận tiếp nhận",
+  admin: "Admin",
+};
+
 const STATUS_LABELS = {
   gate_registered: { text: "Chờ Nhân sự xác nhận", color: "bg-slate-100 text-slate-700" },
   hr_confirmed: { text: "Chờ Bộ phận xác nhận", color: "bg-blue-100 text-blue-700" },
@@ -28,6 +50,27 @@ const STATUS_LABELS = {
   checked_in: { text: "Đang ở trong công ty", color: "bg-cyan-100 text-cyan-800" },
   checked_out: { text: "Đã rời khỏi công ty", color: "bg-gray-200 text-gray-700" },
 };
+
+function getAccessKey(targetRole, deptName = "") {
+  if (targetRole === "department") {
+    return deptName ? `dept:${deptName}` : "";
+  }
+  return `role:${targetRole}`;
+}
+
+function getExpectedPassword(targetRole, deptName = "") {
+  if (targetRole === "department") {
+    return DEPARTMENT_PASSWORDS[deptName] || "";
+  }
+  return ROLE_PASSWORDS[targetRole] || "";
+}
+
+function getAccessDisplayName(targetRole, deptName = "") {
+  if (targetRole === "department") {
+    return deptName ? `Bộ phận ${deptName}` : "Bộ phận tiếp nhận";
+  }
+  return ROLE_LABELS[targetRole] || targetRole;
+}
 
 function isEligibleForRole(reg, currentRole) {
   if (!reg) return false;
@@ -46,7 +89,24 @@ function isEligibleForRole(reg, currentRole) {
 
 export default function HomePage() {
   const [role, setRole] = useState("gatekeeper");
+  const [activeDepartment, setActiveDepartment] = useState("Kinh Doanh");
   const [departmentFilter, setDepartmentFilter] = useState("ALL");
+
+  const [unlockedKeys, setUnlockedKeys] = useState(() => {
+    if (typeof window === "undefined") return [];
+    try {
+      const saved = window.sessionStorage.getItem("gate_unlocked_access_keys");
+      const parsed = saved ? JSON.parse(saved) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  });
+
+  const [authModal, setAuthModal] = useState(null); // { nextRole, nextDept, filterAfterAuth }
+  const [passwordInput, setPasswordInput] = useState("");
+  const [passwordError, setPasswordError] = useState("");
+
   const [registrations, setRegistrations] = useState([]);
   const [loading, setLoading] = useState(true);
   const [selectedIds, setSelectedIds] = useState([]);
@@ -76,6 +136,16 @@ export default function HomePage() {
   const [savingSettings, setSavingSettings] = useState(false);
 
   useEffect(() => {
+    if (typeof window !== "undefined") {
+      try {
+        window.sessionStorage.setItem("gate_unlocked_access_keys", JSON.stringify(unlockedKeys));
+      } catch {
+        // Bỏ qua nếu trình duyệt chặn storage
+      }
+    }
+  }, [unlockedKeys]);
+
+  useEffect(() => {
     fetchRegistrations();
     fetchSettings();
 
@@ -94,6 +164,97 @@ export default function HomePage() {
       supabase.removeChannel(channel);
     };
   }, []);
+
+  const currentAccessKey = useMemo(
+    () => getAccessKey(role, activeDepartment),
+    [role, activeDepartment]
+  );
+
+  const isCurrentUnlocked = useMemo(() => {
+    if (!currentAccessKey) return false;
+    return unlockedKeys.includes(currentAccessKey);
+  }, [currentAccessKey, unlockedKeys]);
+
+  // Nếu mở trang lần đầu mà vai trò mặc định chưa mở khóa thì hiện modal đăng nhập ngay
+  useEffect(() => {
+    if (!isCurrentUnlocked && !authModal) {
+      setAuthModal({
+        nextRole: role,
+        nextDept: role === "department" ? activeDepartment : "",
+        filterAfterAuth: role === "department" ? activeDepartment : null,
+        isInitial: true,
+      });
+      setPasswordInput("");
+      setPasswordError("");
+    }
+  }, [isCurrentUnlocked, authModal, role, activeDepartment]);
+
+  function resetInteractionStates() {
+    setSelectedIds([]);
+    setRejectingId(null);
+    setDeptRejectReason("");
+    setReturningId(null);
+    setHrReworkNote("");
+  }
+
+  function requestAccess(nextRole, nextDept = "", filterAfterAuth = null) {
+    const resolvedDept = nextRole === "department" ? nextDept || activeDepartment : "";
+    const key = getAccessKey(nextRole, resolvedDept);
+
+    if (unlockedKeys.includes(key)) {
+      setRole(nextRole);
+      if (nextRole === "department") {
+        setActiveDepartment(resolvedDept);
+      }
+      if (filterAfterAuth !== null) {
+        setDepartmentFilter(filterAfterAuth);
+      }
+      resetInteractionStates();
+      return;
+    }
+
+    setAuthModal({
+      nextRole,
+      nextDept: resolvedDept,
+      filterAfterAuth,
+      isInitial: false,
+    });
+    setPasswordInput("");
+    setPasswordError("");
+  }
+
+  function handlePasswordSubmit(e) {
+    e.preventDefault();
+    if (!authModal) return;
+
+    const expected = getExpectedPassword(authModal.nextRole, authModal.nextDept);
+    if (passwordInput.trim() !== expected) {
+      setPasswordError(
+        `Sai mật khẩu cho ${getAccessDisplayName(authModal.nextRole, authModal.nextDept)}. Vui lòng thử lại.`
+      );
+      return;
+    }
+
+    const key = getAccessKey(authModal.nextRole, authModal.nextDept);
+    setUnlockedKeys((prev) => (prev.includes(key) ? prev : [...prev, key]));
+    setRole(authModal.nextRole);
+    if (authModal.nextRole === "department" && authModal.nextDept) {
+      setActiveDepartment(authModal.nextDept);
+    }
+    if (authModal.filterAfterAuth !== null && authModal.filterAfterAuth !== undefined) {
+      setDepartmentFilter(authModal.filterAfterAuth);
+    }
+    resetInteractionStates();
+    setAuthModal(null);
+    setPasswordInput("");
+    setPasswordError("");
+  }
+
+  function handleLockCurrentAccess() {
+    if (!currentAccessKey) return;
+    setUnlockedKeys((prev) => prev.filter((k) => k !== currentAccessKey));
+    resetInteractionStates();
+  }
 
   const departmentCounts = useMemo(() => {
     const counts = { ALL: registrations.length };
@@ -388,7 +549,7 @@ export default function HomePage() {
 
     try {
       const reasonText = deptRejectReason.trim();
-      const deptName = reg.target_department || "Bộ phận tiếp nhận";
+      const deptName = reg.target_department || activeDepartment || "Bộ phận tiếp nhận";
 
       await updateStep(
         reg,
@@ -555,7 +716,7 @@ export default function HomePage() {
           return;
         }
         for (const reg of targets) {
-          const deptName = reg.target_department || "Bộ phận";
+          const deptName = reg.target_department || activeDepartment || "Bộ phận";
           await updateStep(
             reg,
             "dept_confirmed",
@@ -677,23 +838,90 @@ export default function HomePage() {
 
   return (
     <div className="min-h-screen bg-slate-50 p-3.5 sm:p-5 md:p-6">
+      {/* Modal nhập mật khẩu theo từng vai trò / bộ phận */}
+      {authModal && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4">
+          <form
+            onSubmit={handlePasswordSubmit}
+            className="bg-white w-full max-w-md rounded-2xl border p-5 sm:p-6 space-y-4 shadow-xl"
+          >
+            <div className="space-y-1">
+              <p className="text-xs font-semibold uppercase tracking-wide text-blue-600">
+                Xác thực truy cập
+              </p>
+              <h2 className="text-lg sm:text-xl font-bold text-slate-900">
+                Nhập mật khẩu: {getAccessDisplayName(authModal.nextRole, authModal.nextDept)}
+              </h2>
+              <p className="text-sm text-slate-500">
+                Vui lòng nhập đúng mật khẩu của vai trò hoặc bộ phận để thao tác.
+              </p>
+            </div>
+
+            <div className="space-y-2">
+              <input
+                type="password"
+                placeholder="Nhập mật khẩu..."
+                value={passwordInput}
+                onChange={(e) => {
+                  setPasswordInput(e.target.value);
+                  if (passwordError) setPasswordError("");
+                }}
+                className="w-full border rounded-xl px-4 py-3 text-base bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                autoFocus
+              />
+              {passwordError && (
+                <p className="text-sm text-red-600 font-medium">{passwordError}</p>
+              )}
+            </div>
+
+            <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2.5 pt-1">
+              {!authModal.isInitial && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAuthModal(null);
+                    setPasswordInput("");
+                    setPasswordError("");
+                  }}
+                  className="border bg-white hover:bg-slate-50 text-slate-700 font-semibold px-4 py-2.5 rounded-xl text-base sm:text-sm"
+                >
+                  Hủy
+                </button>
+              )}
+              <button
+                type="submit"
+                className="bg-blue-600 hover:bg-blue-700 text-white font-semibold px-5 py-2.5 rounded-xl text-base sm:text-sm"
+              >
+                Xác nhận vào
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
       <div className="max-w-5xl mx-auto space-y-4 sm:space-y-5">
         {/* Header */}
         <div className="bg-white p-4 sm:p-5 rounded-xl border flex flex-col md:flex-row md:items-center md:justify-between gap-3.5">
           <div>
             <h1 className="text-xl sm:text-2xl font-bold text-slate-900">Kiểm Soát Xe Ra Vào Cổng</h1>
-            <p className="text-sm sm:text-xs text-slate-500 mt-0.5">Quy trình phê duyệt 6 bước &amp; đồng bộ realtime</p>
+            <p className="text-sm sm:text-xs text-slate-500 mt-0.5">
+              Đang dùng:{" "}
+              <b className="text-slate-800">
+                {role === "department" ? `${ROLE_LABELS.department} - ${activeDepartment}` : ROLE_LABELS[role]}
+              </b>
+            </p>
           </div>
+
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
             <select
               value={role}
               onChange={(e) => {
-                setRole(e.target.value);
-                setSelectedIds([]);
-                setRejectingId(null);
-                setDeptRejectReason("");
-                setReturningId(null);
-                setHrReworkNote("");
+                const chosenRole = e.target.value;
+                if (chosenRole === "department") {
+                  requestAccess("department", activeDepartment, activeDepartment);
+                } else {
+                  requestAccess(chosenRole, "", null);
+                }
               }}
               className="border rounded-lg px-3.5 py-2.5 sm:py-2 text-base sm:text-sm font-medium bg-white"
             >
@@ -702,7 +930,37 @@ export default function HomePage() {
               <option value="department">Vai trò: Bộ phận tiếp nhận</option>
               <option value="admin">Vai trò: Admin</option>
             </select>
+
+            {role === "department" && (
+              <select
+                aria-label="Chọn bộ phận đang đăng nhập"
+                value={activeDepartment}
+                onChange={(e) => {
+                  const dept = e.target.value;
+                  requestAccess("department", dept, dept);
+                }}
+                className="border rounded-lg px-3.5 py-2.5 sm:py-2 text-base sm:text-sm font-medium bg-white"
+              >
+                {DEPARTMENTS.map((dept) => (
+                  <option key={dept} value={dept}>
+                    BP: {dept}
+                  </option>
+                ))}
+              </select>
+            )}
+
+            {isCurrentUnlocked && (
+              <button
+                type="button"
+                onClick={handleLockCurrentAccess}
+                className="border bg-slate-100 hover:bg-slate-200 text-slate-800 text-base sm:text-sm font-semibold px-3.5 py-2.5 sm:py-2 rounded-lg"
+              >
+                Khóa / Đổi MK
+              </button>
+            )}
+
             <button
+              type="button"
               onClick={handleExportExcel}
               className="bg-emerald-600 hover:bg-emerald-700 text-white text-base sm:text-sm font-semibold px-4 py-2.5 sm:py-2 rounded-lg"
             >
@@ -711,663 +969,692 @@ export default function HomePage() {
           </div>
         </div>
 
-        {/* Form Bước 1: Bảo vệ cổng */}
-        {role === "gatekeeper" && (
-          <form onSubmit={handleCreateRegistration} className="bg-white p-4 sm:p-5 rounded-xl border space-y-3.5">
-            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
-              <h2 className="text-base sm:text-lg font-semibold text-slate-800">
-                {resubmitFromId ? "Bước 1: Đăng ký lại xe (sau phản hồi)" : "Bước 1: Đăng ký xe tại cổng"}
-              </h2>
-
-              {savedVehicles.length > 0 && (
-                <select
-                  aria-label="Chọn nhanh xe cũ đã từng vào"
-                  defaultValue=""
-                  onChange={(e) => {
-                    const found = savedVehicles.find((v) => String(v.id) === e.target.value);
-                    if (found) applyVehiclePreset(found);
-                  }}
-                  className="border border-blue-200 bg-blue-50 text-blue-900 rounded-lg px-3.5 py-2.5 sm:py-1.5 text-sm sm:text-xs font-medium"
-                >
-                  <option value="">-- Đề xuất nhanh xe cũ đã vào ({savedVehicles.length} xe) --</option>
-                  {savedVehicles.map((v) => (
-                    <option key={v.id} value={v.id}>
-                      {v.plate_number} - {v.company_name} ({v.driver_name || "Không tên"})
-                    </option>
-                  ))}
-                </select>
-              )}
-            </div>
-
-            {reworkFeedbackBanner && (
-              <div className="bg-orange-50 border border-orange-300 text-orange-900 rounded-xl p-3.5 text-sm sm:text-xs flex items-start justify-between gap-2">
-                <div>
-                  <b>Nội dung yêu cầu sửa / đăng ký lại:</b> {reworkFeedbackBanner}
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setResubmitFromId(null);
-                    setReworkFeedbackBanner("");
-                  }}
-                  className="text-orange-700 underline shrink-0"
-                >
-                  Bỏ ghi chú
-                </button>
-              </div>
-            )}
-
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-              <input
-                type="text"
-                list="saved-plates-list"
-                placeholder="Biển số xe (VD: 99G01279)"
-                value={plateNumber}
-                onChange={(e) => handlePlateChange(e.target.value)}
-                className="border rounded-lg px-3.5 py-3 sm:py-2 text-base sm:text-sm bg-white"
-              />
-              <datalist id="saved-plates-list">
-                {savedVehicles.map((v) => (
-                  <option
-                    key={v.id}
-                    value={v.plate_number}
-                    label={`${v.company_name} - ${v.driver_name || ""} (${v.purpose || ""})`}
-                  />
-                ))}
-              </datalist>
-
-              <select
-                aria-label="Loại xe"
-                value={vehicleType}
-                onChange={(e) => setVehicleType(e.target.value)}
-                className="border rounded-lg px-3.5 py-3 sm:py-2 text-base sm:text-sm bg-white"
-              >
-                {VEHICLE_TYPES.map((type) => (
-                  <option key={type} value={type}>
-                    {type}
-                  </option>
-                ))}
-              </select>
-
-              <select
-                aria-label="Bộ phận cần gặp"
-                value={targetDepartment}
-                onChange={(e) => setTargetDepartment(e.target.value)}
-                className="border rounded-lg px-3.5 py-3 sm:py-2 text-base sm:text-sm bg-white"
-              >
-                {DEPARTMENTS.map((dept) => (
-                  <option key={dept} value={dept}>
-                    BP: {dept}
-                  </option>
-                ))}
-              </select>
-
-              <input
-                type="text"
-                placeholder="Tên tài xế"
-                value={driverName}
-                onChange={(e) => setDriverName(e.target.value)}
-                className="border rounded-lg px-3.5 py-3 sm:py-2 text-base sm:text-sm bg-white"
-              />
-
-              <input
-                type="text"
-                placeholder="SĐT tài xế"
-                value={driverPhone}
-                onChange={(e) => setDriverPhone(e.target.value)}
-                className="border rounded-lg px-3.5 py-3 sm:py-2 text-base sm:text-sm bg-white"
-              />
-
-              <input
-                type="text"
-                placeholder="Công ty / Đơn vị vận tải"
-                value={companyName}
-                onChange={(e) => setCompanyName(e.target.value)}
-                className="border rounded-lg px-3.5 py-3 sm:py-2 text-base sm:text-sm bg-white"
-              />
-            </div>
-
-            <div>
-              <input
-                type="text"
-                placeholder="Mục đích vào cổng"
-                value={purpose}
-                onChange={(e) => setPurpose(e.target.value)}
-                className="w-full border rounded-lg px-3.5 py-3 sm:py-2 text-base sm:text-sm bg-white"
-              />
-            </div>
-
-            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pt-1">
-              <input
-                type="file"
-                accept="image/*"
-                onChange={(e) => setPaperFile(e.target.files?.[0] || null)}
-                className="text-sm text-slate-600"
-              />
-              <button
-                type="submit"
-                disabled={submitting}
-                className="bg-blue-600 hover:bg-blue-700 text-white font-semibold px-5 py-3 sm:py-2 rounded-lg text-base sm:text-sm"
-              >
-                {submitting ? "Đang gửi..." : resubmitFromId ? "Gửi đăng ký lại" : "Gửi đăng ký"}
-              </button>
-            </div>
-          </form>
-        )}
-
-        {/* Cấu hình Admin */}
-        {role === "admin" && (
-          <form onSubmit={handleSaveSettings} className="bg-white p-4 sm:p-5 rounded-xl border space-y-3">
-            <h2 className="text-base sm:text-lg font-semibold text-slate-800">Cấu hình thông báo WxPusher</h2>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-              <div>
-                <label className="block text-sm sm:text-xs font-medium text-slate-600 mb-1">WXPUSHER_APP_TOKEN</label>
-                <input
-                  type="text"
-                  placeholder="AT_..."
-                  value={appToken}
-                  onChange={(e) => setAppToken(e.target.value)}
-                  className="w-full border rounded-lg px-3.5 py-3 sm:py-2 text-base sm:text-sm"
-                />
-              </div>
-              <div>
-                <label className="block text-sm sm:text-xs font-medium text-slate-600 mb-1">WXPUSHER_BOSS_UID</label>
-                <input
-                  type="text"
-                  placeholder="UID_..."
-                  value={bossUid}
-                  onChange={(e) => setBossUid(e.target.value)}
-                  className="w-full border rounded-lg px-3.5 py-3 sm:py-2 text-base sm:text-sm"
-                />
-              </div>
-            </div>
-            <button
-              type="submit"
-              disabled={savingSettings}
-              className="bg-slate-900 text-white text-base sm:text-sm font-semibold px-4 py-2.5 sm:py-2 rounded-lg"
-            >
-              {savingSettings ? "Đang lưu..." : "Lưu cấu hình"}
-            </button>
-          </form>
-        )}
-
-        {/* Bộ lọc nhanh theo từng bộ phận */}
-        <div className="bg-white p-3.5 sm:p-4 rounded-xl border space-y-2.5">
-          <div className="flex items-center justify-between">
-            <span className="text-sm sm:text-xs font-semibold text-slate-700">Lọc theo bộ phận:</span>
-            {departmentFilter !== "ALL" && (
-              <button
-                type="button"
-                onClick={() => {
-                  setDepartmentFilter("ALL");
-                  setSelectedIds([]);
-                }}
-                className="text-sm sm:text-xs text-blue-600 underline font-medium"
-              >
-                Xem tất cả
-              </button>
-            )}
-          </div>
-          <div className="flex items-center gap-2 overflow-x-auto pb-1">
+        {!isCurrentUnlocked ? (
+          <div className="bg-white p-6 rounded-xl border text-center space-y-3">
+            <p className="text-base font-semibold text-slate-800">
+              {getAccessDisplayName(role, activeDepartment)} đang bị khóa.
+            </p>
             <button
               type="button"
-              onClick={() => {
-                setDepartmentFilter("ALL");
-                setSelectedIds([]);
-              }}
-              className={`shrink-0 px-3.5 py-2 sm:px-3 sm:py-1.5 rounded-full text-sm sm:text-xs font-semibold transition ${
-                departmentFilter === "ALL"
-                  ? "bg-slate-900 text-white"
-                  : "bg-slate-100 text-slate-700 hover:bg-slate-200"
-              }`}
+              onClick={() =>
+                setAuthModal({
+                  nextRole: role,
+                  nextDept: role === "department" ? activeDepartment : "",
+                  filterAfterAuth: role === "department" ? activeDepartment : null,
+                  isInitial: false,
+                })
+              }
+              className="bg-blue-600 hover:bg-blue-700 text-white font-semibold px-5 py-2.5 rounded-lg text-sm"
             >
-              Tất cả ({departmentCounts.ALL || 0})
+              Nhập mật khẩu để mở khóa
             </button>
-            {DEPARTMENTS.map((dept) => {
-              const active = departmentFilter === dept;
-              const count = departmentCounts[dept] || 0;
-              return (
+          </div>
+        ) : (
+          <>
+            {/* Form Bước 1: Bảo vệ cổng */}
+            {role === "gatekeeper" && (
+              <form onSubmit={handleCreateRegistration} className="bg-white p-4 sm:p-5 rounded-xl border space-y-3.5">
+                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
+                  <h2 className="text-base sm:text-lg font-semibold text-slate-800">
+                    {resubmitFromId ? "Bước 1: Đăng ký lại xe (sau phản hồi)" : "Bước 1: Đăng ký xe tại cổng"}
+                  </h2>
+
+                  {savedVehicles.length > 0 && (
+                    <select
+                      aria-label="Chọn nhanh xe cũ đã từng vào"
+                      defaultValue=""
+                      onChange={(e) => {
+                        const found = savedVehicles.find((v) => String(v.id) === e.target.value);
+                        if (found) applyVehiclePreset(found);
+                      }}
+                      className="border border-blue-200 bg-blue-50 text-blue-900 rounded-lg px-3.5 py-2.5 sm:py-1.5 text-sm sm:text-xs font-medium"
+                    >
+                      <option value="">-- Đề xuất nhanh xe cũ đã vào ({savedVehicles.length} xe) --</option>
+                      {savedVehicles.map((v) => (
+                        <option key={v.id} value={v.id}>
+                          {v.plate_number} - {v.company_name} ({v.driver_name || "Không tên"})
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                </div>
+
+                {reworkFeedbackBanner && (
+                  <div className="bg-orange-50 border border-orange-300 text-orange-900 rounded-xl p-3.5 text-sm sm:text-xs flex items-start justify-between gap-2">
+                    <div>
+                      <b>Nội dung yêu cầu sửa / đăng ký lại:</b> {reworkFeedbackBanner}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setResubmitFromId(null);
+                        setReworkFeedbackBanner("");
+                      }}
+                      className="text-orange-700 underline shrink-0"
+                    >
+                      Bỏ ghi chú
+                    </button>
+                  </div>
+                )}
+
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                  <input
+                    type="text"
+                    list="saved-plates-list"
+                    placeholder="Biển số xe (VD: 99G01279)"
+                    value={plateNumber}
+                    onChange={(e) => handlePlateChange(e.target.value)}
+                    className="border rounded-lg px-3.5 py-3 sm:py-2 text-base sm:text-sm bg-white"
+                  />
+                  <datalist id="saved-plates-list">
+                    {savedVehicles.map((v) => (
+                      <option
+                        key={v.id}
+                        value={v.plate_number}
+                        label={`${v.company_name} - ${v.driver_name || ""} (${v.purpose || ""})`}
+                      />
+                    ))}
+                  </datalist>
+
+                  <select
+                    aria-label="Loại xe"
+                    value={vehicleType}
+                    onChange={(e) => setVehicleType(e.target.value)}
+                    className="border rounded-lg px-3.5 py-3 sm:py-2 text-base sm:text-sm bg-white"
+                  >
+                    {VEHICLE_TYPES.map((type) => (
+                      <option key={type} value={type}>
+                        {type}
+                      </option>
+                    ))}
+                  </select>
+
+                  <select
+                    aria-label="Bộ phận cần gặp"
+                    value={targetDepartment}
+                    onChange={(e) => setTargetDepartment(e.target.value)}
+                    className="border rounded-lg px-3.5 py-3 sm:py-2 text-base sm:text-sm bg-white"
+                  >
+                    {DEPARTMENTS.map((dept) => (
+                      <option key={dept} value={dept}>
+                        BP: {dept}
+                      </option>
+                    ))}
+                  </select>
+
+                  <input
+                    type="text"
+                    placeholder="Tên tài xế"
+                    value={driverName}
+                    onChange={(e) => setDriverName(e.target.value)}
+                    className="border rounded-lg px-3.5 py-3 sm:py-2 text-base sm:text-sm bg-white"
+                  />
+
+                  <input
+                    type="text"
+                    placeholder="SĐT tài xế"
+                    value={driverPhone}
+                    onChange={(e) => setDriverPhone(e.target.value)}
+                    className="border rounded-lg px-3.5 py-3 sm:py-2 text-base sm:text-sm bg-white"
+                  />
+
+                  <input
+                    type="text"
+                    placeholder="Công ty / Đơn vị vận tải"
+                    value={companyName}
+                    onChange={(e) => setCompanyName(e.target.value)}
+                    className="border rounded-lg px-3.5 py-3 sm:py-2 text-base sm:text-sm bg-white"
+                  />
+                </div>
+
+                <div>
+                  <input
+                    type="text"
+                    placeholder="Mục đích vào cổng"
+                    value={purpose}
+                    onChange={(e) => setPurpose(e.target.value)}
+                    className="w-full border rounded-lg px-3.5 py-3 sm:py-2 text-base sm:text-sm bg-white"
+                  />
+                </div>
+
+                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pt-1">
+                  <input
+                    type="file"
+                    accept="image/*"
+                    onChange={(e) => setPaperFile(e.target.files?.[0] || null)}
+                    className="text-sm text-slate-600"
+                  />
+                  <button
+                    type="submit"
+                    disabled={submitting}
+                    className="bg-blue-600 hover:bg-blue-700 text-white font-semibold px-5 py-3 sm:py-2 rounded-lg text-base sm:text-sm"
+                  >
+                    {submitting ? "Đang gửi..." : resubmitFromId ? "Gửi đăng ký lại" : "Gửi đăng ký"}
+                  </button>
+                </div>
+              </form>
+            )}
+
+            {/* Cấu hình Admin */}
+            {role === "admin" && (
+              <form onSubmit={handleSaveSettings} className="bg-white p-4 sm:p-5 rounded-xl border space-y-3">
+                <h2 className="text-base sm:text-lg font-semibold text-slate-800">Cấu hình thông báo WxPusher</h2>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-sm sm:text-xs font-medium text-slate-600 mb-1">WXPUSHER_APP_TOKEN</label>
+                    <input
+                      type="text"
+                      placeholder="AT_..."
+                      value={appToken}
+                      onChange={(e) => setAppToken(e.target.value)}
+                      className="w-full border rounded-lg px-3.5 py-3 sm:py-2 text-base sm:text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-sm sm:text-xs font-medium text-slate-600 mb-1">WXPUSHER_BOSS_UID</label>
+                    <input
+                      type="text"
+                      placeholder="UID_..."
+                      value={bossUid}
+                      onChange={(e) => setBossUid(e.target.value)}
+                      className="w-full border rounded-lg px-3.5 py-3 sm:py-2 text-base sm:text-sm"
+                    />
+                  </div>
+                </div>
                 <button
-                  key={dept}
+                  type="submit"
+                  disabled={savingSettings}
+                  className="bg-slate-900 text-white text-base sm:text-sm font-semibold px-4 py-2.5 sm:py-2 rounded-lg"
+                >
+                  {savingSettings ? "Đang lưu..." : "Lưu cấu hình"}
+                </button>
+              </form>
+            )}
+
+            {/* Bộ lọc nhanh theo từng bộ phận (chọn bộ phận sẽ yêu cầu mật khẩu của bộ phận đó) */}
+            <div className="bg-white p-3.5 sm:p-4 rounded-xl border space-y-2.5">
+              <div className="flex items-center justify-between">
+                <span className="text-sm sm:text-xs font-semibold text-slate-700">Lọc theo bộ phận:</span>
+                {departmentFilter !== "ALL" && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDepartmentFilter("ALL");
+                      setSelectedIds([]);
+                    }}
+                    className="text-sm sm:text-xs text-blue-600 underline font-medium"
+                  >
+                    Xem tất cả
+                  </button>
+                )}
+              </div>
+              <div className="flex items-center gap-2 overflow-x-auto pb-1">
+                <button
                   type="button"
                   onClick={() => {
-                    setDepartmentFilter(dept);
+                    setDepartmentFilter("ALL");
                     setSelectedIds([]);
                   }}
                   className={`shrink-0 px-3.5 py-2 sm:px-3 sm:py-1.5 rounded-full text-sm sm:text-xs font-semibold transition ${
-                    active
-                      ? "bg-blue-600 text-white"
+                    departmentFilter === "ALL"
+                      ? "bg-slate-900 text-white"
                       : "bg-slate-100 text-slate-700 hover:bg-slate-200"
                   }`}
                 >
-                  {dept} ({count})
+                  Tất cả ({departmentCounts.ALL || 0})
                 </button>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* Thanh chọn nhiều xe & thao tác hàng loạt */}
-        {selectableRegistrations.length > 0 && (
-          <div className="bg-white p-4 rounded-xl border flex flex-col md:flex-row md:items-center md:justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-2 text-sm sm:text-xs">
-              <button
-                type="button"
-                onClick={handleSelectAllEligible}
-                className="bg-slate-100 hover:bg-slate-200 text-slate-800 font-semibold px-3.5 py-2 sm:px-3 sm:py-1.5 rounded-lg"
-              >
-                Chọn tất cả ({selectableRegistrations.length} xe)
-              </button>
-              {selectedIds.length > 0 && (
-                <button
-                  type="button"
-                  onClick={handleClearSelection}
-                  className="bg-white border hover:bg-slate-50 text-slate-600 font-semibold px-3.5 py-2 sm:px-3 sm:py-1.5 rounded-lg"
-                >
-                  Bỏ chọn
-                </button>
-              )}
-              <span className="text-slate-600 font-medium">
-                Đã chọn: <b className="text-blue-700">{selectedIds.length}</b> xe
-              </span>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              {role === "hr" && (
-                <>
-                  <button
-                    type="button"
-                    disabled={bulkProcessing || selectedIds.length === 0}
-                    onClick={() => handleBulkAction("hr_confirm")}
-                    className="bg-blue-600 hover:bg-blue-700 disabled:opacity-40 text-white text-sm sm:text-xs font-semibold px-3.5 py-2.5 sm:px-3 sm:py-2 rounded-lg"
-                  >
-                    {bulkProcessing ? "Đang xử lý..." : "Nhân sự xác nhận xe đã chọn"}
-                  </button>
-                  <button
-                    type="button"
-                    disabled={bulkProcessing || selectedIds.length === 0}
-                    onClick={() => handleBulkAction("hr_notify_boss")}
-                    className="bg-amber-600 hover:bg-amber-700 disabled:opacity-40 text-white text-sm sm:text-xs font-semibold px-3.5 py-2.5 sm:px-3 sm:py-2 rounded-lg"
-                  >
-                    {bulkProcessing ? "Đang gửi..." : "Gửi yêu cầu trình Sếp tất cả đã chọn"}
-                  </button>
-                </>
-              )}
-
-              {role === "department" && (
-                <button
-                  type="button"
-                  disabled={bulkProcessing || selectedIds.length === 0}
-                  onClick={() => handleBulkAction("dept_confirm")}
-                  className="bg-indigo-600 hover:bg-indigo-700 disabled:opacity-40 text-white text-sm sm:text-xs font-semibold px-3.5 py-2.5 sm:px-3 sm:py-2 rounded-lg"
-                >
-                  {bulkProcessing ? "Đang xử lý..." : "Bộ phận xác nhận xe đã chọn"}
-                </button>
-              )}
-
-              {role === "gatekeeper" && (
-                <>
-                  <button
-                    type="button"
-                    disabled={bulkProcessing || selectedIds.length === 0}
-                    onClick={() => handleBulkAction("gate_check_in")}
-                    className="bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 text-white text-sm sm:text-xs font-semibold px-3.5 py-2.5 sm:px-3 sm:py-2 rounded-lg"
-                  >
-                    {bulkProcessing ? "Đang xử lý..." : "Cho vào cổng xe đã chọn"}
-                  </button>
-                  <button
-                    type="button"
-                    disabled={bulkProcessing || selectedIds.length === 0}
-                    onClick={() => handleBulkAction("gate_check_out")}
-                    className="bg-slate-800 hover:bg-slate-900 disabled:opacity-40 text-white text-sm sm:text-xs font-semibold px-3.5 py-2.5 sm:px-3 sm:py-2 rounded-lg"
-                  >
-                    {bulkProcessing ? "Đang xử lý..." : "Xác nhận xe ra đã chọn"}
-                  </button>
-                </>
-              )}
-
-              {role === "admin" && (
-                <button
-                  type="button"
-                  disabled={bulkProcessing || selectedIds.length === 0}
-                  onClick={() => handleBulkAction("admin_delete")}
-                  className="bg-red-600 hover:bg-red-700 disabled:opacity-40 text-white text-sm sm:text-xs font-semibold px-3.5 py-2.5 sm:px-3 sm:py-2 rounded-lg"
-                >
-                  {bulkProcessing ? "Đang xóa..." : "Xóa phiếu đã chọn"}
-                </button>
-              )}
-            </div>
-          </div>
-        )}
-
-        {/* Danh sách phiếu xe */}
-        <div className="space-y-3.5">
-          {loading ? (
-            <div className="bg-white p-6 rounded-xl border text-center text-base sm:text-sm text-slate-500">
-              Đang tải dữ liệu...
-            </div>
-          ) : filteredRegistrations.length === 0 ? (
-            <div className="bg-white p-6 rounded-xl border text-center text-base sm:text-sm text-slate-500">
-              {departmentFilter === "ALL"
-                ? "Chưa có phiếu đăng ký xe nào."
-                : `Chưa có phiếu đăng ký xe nào thuộc bộ phận ${departmentFilter}.`}
-            </div>
-          ) : (
-            filteredRegistrations.map((reg) => {
-              const badge = STATUS_LABELS[reg.status] || { text: reg.status, color: "bg-slate-100 text-slate-700" };
-              const eligible = isEligibleForRole(reg, role);
-              const isChecked = selectedIds.includes(reg.id);
-              const isRejectingThis = rejectingId === reg.id;
-              const isReturningThis = returningId === reg.id;
-              const canHrSendBackToGate =
-                role === "hr" && ["dept_rejected", "rejected"].includes(reg.status);
-              const showReworkButton =
-                role === "gatekeeper" &&
-                ["dept_rejected", "rejected", "rework_requested"].includes(reg.status) &&
-                !handledReworkIds.includes(reg.id) &&
-                resubmitFromId !== reg.id;
-
-              return (
-                <div
-                  key={reg.id}
-                  className={`bg-white p-4 sm:p-5 rounded-xl border space-y-3.5 ${
-                    isChecked ? "ring-2 ring-blue-500 border-blue-300" : ""
-                  }`}
-                >
-                  <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3.5">
-                    <div className="flex items-start gap-3">
-                      {eligible && (
-                        <input
-                          type="checkbox"
-                          aria-label={`Chọn xe ${reg.plate_number}`}
-                          checked={isChecked}
-                          onChange={() => toggleSelectOne(reg.id)}
-                          className="mt-1.5 h-5 w-5 sm:h-4 sm:w-4 rounded border-slate-300 text-blue-600 cursor-pointer shrink-0"
-                        />
-                      )}
-
-                      <div className="space-y-1.5 text-base sm:text-sm leading-relaxed">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="text-lg sm:text-base font-bold text-blue-700">{reg.plate_number}</span>
-                          {reg.ticket_code && (
-                            <span className="text-xs font-mono bg-slate-100 text-slate-600 px-2.5 py-1 sm:px-2 sm:py-0.5 rounded">
-                              {reg.ticket_code}
-                            </span>
-                          )}
-                          <span className={`text-xs font-semibold px-3 py-1 sm:px-2.5 sm:py-0.5 rounded-full ${badge.color}`}>
-                            {badge.text}
-                          </span>
-                          <span className="text-xs bg-slate-100 text-slate-700 px-2.5 py-1 sm:px-2 sm:py-0.5 rounded">
-                            {reg.vehicle_type}
-                          </span>
-                          {reg.target_department && (
-                            <span className="text-xs bg-slate-100 text-slate-700 px-2.5 py-1 sm:px-2 sm:py-0.5 rounded">
-                              BP: {reg.target_department}
-                            </span>
-                          )}
-                        </div>
-                        <p className="text-slate-800">
-                          <b>Công ty:</b> {reg.company_name} | <b>Tài xế:</b> {reg.driver_name} ({reg.driver_phone})
-                        </p>
-                        <p className="text-slate-800">
-                          <b>Mục đích:</b> {reg.purpose}
-                        </p>
-                        {reg.reject_reason && (
-                          <p className="text-red-600 font-medium">
-                            <b>Lý do từ chối:</b> {reg.reject_reason}
-                          </p>
-                        )}
-                        {reg.rework_note && (
-                          <p className="text-orange-700 font-medium">
-                            <b>Yêu cầu đăng ký lại:</b> {reg.rework_note}
-                          </p>
-                        )}
-                        {reg.paper_form_url && (
-                          <a
-                            href={reg.paper_form_url}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="inline-block text-sm sm:text-xs text-blue-600 underline py-0.5"
-                          >
-                            Xem ảnh tờ khai
-                          </a>
-                        )}
-                      </div>
-                    </div>
-
-                    <div className="flex flex-wrap gap-2">
-                      {role === "hr" && reg.status === "gate_registered" && (
-                        <button
-                          onClick={async () => {
-                            try {
-                              await updateStep(
-                                reg,
-                                "hr_confirmed",
-                                "Bước 2 - Nhân sự kiểm tra",
-                                "Xác nhận thông tin hợp lệ",
-                                "hr",
-                                "Nhân sự"
-                              );
-                            } catch (err) {
-                              alert("Lỗi cập nhật: " + err.message);
-                            }
-                          }}
-                          className="bg-blue-600 text-white text-sm sm:text-xs font-semibold px-4 py-2.5 sm:px-3 sm:py-2 rounded-lg"
-                        >
-                          Nhân sự xác nhận
-                        </button>
-                      )}
-
-                      {role === "department" && reg.status === "hr_confirmed" && (
-                        <>
-                          <button
-                            onClick={async () => {
-                              try {
-                                setRejectingId(null);
-                                setDeptRejectReason("");
-                                await updateStep(
-                                  reg,
-                                  "dept_confirmed",
-                                  "Bước 3 - Bộ phận xác nhận",
-                                  "Bộ phận đồng ý tiếp nhận",
-                                  "department",
-                                  reg.target_department || "Bộ phận",
-                                  { reject_reason: null, rework_note: null }
-                                );
-                              } catch (err) {
-                                alert("Lỗi cập nhật: " + err.message);
-                              }
-                            }}
-                            className="bg-indigo-600 hover:bg-indigo-700 text-white text-sm sm:text-xs font-semibold px-4 py-2.5 sm:px-3 sm:py-2 rounded-lg"
-                          >
-                            Bộ phận xác nhận
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={() => {
-                              if (isRejectingThis) {
-                                setRejectingId(null);
-                                setDeptRejectReason("");
-                              } else {
-                                setRejectingId(reg.id);
-                                setDeptRejectReason(reg.reject_reason || "");
-                              }
-                            }}
-                            className="bg-rose-600 hover:bg-rose-700 text-white text-sm sm:text-xs font-semibold px-4 py-2.5 sm:px-3 sm:py-2 rounded-lg"
-                          >
-                            Từ chối
-                          </button>
-                        </>
-                      )}
-
-                      {canHrSendBackToGate && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            if (isReturningThis) {
-                              setReturningId(null);
-                              setHrReworkNote("");
-                            } else {
-                              setReturningId(reg.id);
-                              setHrReworkNote(
-                                reg.rework_note ||
-                                  `Yêu cầu Bảo vệ kiểm tra lại (${reg.reject_reason || "thông tin xe/lái xe"}) và đăng ký lại`
-                              );
-                            }
-                          }}
-                          className="bg-orange-600 hover:bg-orange-700 text-white text-sm sm:text-xs font-semibold px-4 py-2.5 sm:px-3 sm:py-2 rounded-lg"
-                        >
-                          Yêu cầu Bảo vệ đăng ký lại
-                        </button>
-                      )}
-
-                      {showReworkButton && (
-                        <button
-                          type="button"
-                          onClick={() => applyVehiclePreset(reg, { isRework: true })}
-                          className="bg-amber-600 hover:bg-amber-700 text-white text-sm sm:text-xs font-semibold px-4 py-2.5 sm:px-3 sm:py-2 rounded-lg"
-                        >
-                          Sửa &amp; đăng ký lại
-                        </button>
-                      )}
-
-                      {role === "hr" && reg.status === "dept_confirmed" && (
-                        <button
-                          onClick={() => handleNotifyBoss(reg)}
-                          className="bg-amber-600 text-white text-sm sm:text-xs font-semibold px-4 py-2.5 sm:px-3 sm:py-2 rounded-lg"
-                        >
-                          Trình Sếp phê duyệt
-                        </button>
-                      )}
-
-                      {role === "gatekeeper" && reg.status === "boss_approved" && (
-                        <button
-                          onClick={async () => {
-                            try {
-                              await updateStep(
-                                reg,
-                                "checked_in",
-                                "Bước 6 - Bảo vệ cho xe vào",
-                                "Xác nhận xe vào cổng",
-                                "gatekeeper",
-                                "Bảo vệ cổng"
-                              );
-                            } catch (err) {
-                              alert("Lỗi cập nhật: " + err.message);
-                            }
-                          }}
-                          className="bg-emerald-600 text-white text-sm sm:text-xs font-semibold px-4 py-2.5 sm:px-3 sm:py-2 rounded-lg"
-                        >
-                          Cho xe vào cổng
-                        </button>
-                      )}
-
-                      {role === "gatekeeper" && reg.status === "checked_in" && (
-                        <button
-                          onClick={async () => {
-                            try {
-                              await updateStep(
-                                reg,
-                                "checked_out",
-                                "Bước 6 - Bảo vệ xác nhận xe ra",
-                                "Xác nhận xe rời cổng",
-                                "gatekeeper",
-                                "Bảo vệ cổng"
-                              );
-                            } catch (err) {
-                              alert("Lỗi cập nhật: " + err.message);
-                            }
-                          }}
-                          className="bg-slate-800 text-white text-sm sm:text-xs font-semibold px-4 py-2.5 sm:px-3 sm:py-2 rounded-lg"
-                        >
-                          Xác nhận xe ra
-                        </button>
-                      )}
-
-                      {role === "admin" && (
-                        <button
-                          onClick={() => handleDeleteRegistration(reg)}
-                          className="bg-red-600 hover:bg-red-700 text-white text-sm sm:text-xs font-semibold px-4 py-2.5 sm:px-3 sm:py-2 rounded-lg"
-                        >
-                          Xóa phiếu
-                        </button>
-                      )}
-                    </div>
-                  </div>
-
-                  {role === "department" && reg.status === "hr_confirmed" && isRejectingThis && (
-                    <form
-                      onSubmit={(e) => handleDepartmentReject(e, reg)}
-                      className="bg-rose-50 border border-rose-200 rounded-xl p-3.5 flex flex-col sm:flex-row gap-2.5"
+                {DEPARTMENTS.map((dept) => {
+                  const active = departmentFilter === dept;
+                  const count = departmentCounts[dept] || 0;
+                  const deptUnlocked = unlockedKeys.includes(getAccessKey("department", dept));
+                  return (
+                    <button
+                      key={dept}
+                      type="button"
+                      onClick={() => {
+                        if (role === "department") {
+                          requestAccess("department", dept, dept);
+                        } else {
+                          setDepartmentFilter(dept);
+                          setSelectedIds([]);
+                        }
+                      }}
+                      className={`shrink-0 px-3.5 py-2 sm:px-3 sm:py-1.5 rounded-full text-sm sm:text-xs font-semibold transition ${
+                        active
+                          ? "bg-blue-600 text-white"
+                          : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+                      }`}
                     >
-                      <input
-                        type="text"
-                        placeholder="Nhập lý do bộ phận từ chối (bắt buộc)..."
-                        value={deptRejectReason}
-                        onChange={(e) => setDeptRejectReason(e.target.value)}
-                        className="flex-1 border border-rose-300 bg-white rounded-lg px-3.5 py-2.5 sm:py-2 text-base sm:text-sm"
-                        autoFocus
-                      />
-                      <div className="flex gap-2">
-                        <button
-                          type="submit"
-                          className="bg-rose-700 hover:bg-rose-800 text-white text-sm sm:text-xs font-semibold px-4 py-2.5 sm:py-2 rounded-lg"
-                        >
-                          Xác nhận từ chối
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setRejectingId(null);
-                            setDeptRejectReason("");
-                          }}
-                          className="bg-white border text-slate-700 text-sm sm:text-xs font-semibold px-3.5 py-2.5 sm:px-3 sm:py-2 rounded-lg"
-                        >
-                          Hủy
-                        </button>
-                      </div>
-                    </form>
+                      {dept} ({count}){role === "department" && !deptUnlocked ? " 🔒" : ""}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Thanh chọn nhiều xe & thao tác hàng loạt */}
+            {selectableRegistrations.length > 0 && (
+              <div className="bg-white p-4 rounded-xl border flex flex-col md:flex-row md:items-center md:justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-2 text-sm sm:text-xs">
+                  <button
+                    type="button"
+                    onClick={handleSelectAllEligible}
+                    className="bg-slate-100 hover:bg-slate-200 text-slate-800 font-semibold px-3.5 py-2 sm:px-3 sm:py-1.5 rounded-lg"
+                  >
+                    Chọn tất cả ({selectableRegistrations.length} xe)
+                  </button>
+                  {selectedIds.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={handleClearSelection}
+                      className="bg-white border hover:bg-slate-50 text-slate-600 font-semibold px-3.5 py-2 sm:px-3 sm:py-1.5 rounded-lg"
+                    >
+                      Bỏ chọn
+                    </button>
+                  )}
+                  <span className="text-slate-600 font-medium">
+                    Đã chọn: <b className="text-blue-700">{selectedIds.length}</b> xe
+                  </span>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  {role === "hr" && (
+                    <>
+                      <button
+                        type="button"
+                        disabled={bulkProcessing || selectedIds.length === 0}
+                        onClick={() => handleBulkAction("hr_confirm")}
+                        className="bg-blue-600 hover:bg-blue-700 disabled:opacity-40 text-white text-sm sm:text-xs font-semibold px-3.5 py-2.5 sm:px-3 sm:py-2 rounded-lg"
+                      >
+                        {bulkProcessing ? "Đang xử lý..." : "Nhân sự xác nhận xe đã chọn"}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={bulkProcessing || selectedIds.length === 0}
+                        onClick={() => handleBulkAction("hr_notify_boss")}
+                        className="bg-amber-600 hover:bg-amber-700 disabled:opacity-40 text-white text-sm sm:text-xs font-semibold px-3.5 py-2.5 sm:px-3 sm:py-2 rounded-lg"
+                      >
+                        {bulkProcessing ? "Đang gửi..." : "Gửi yêu cầu trình Sếp tất cả đã chọn"}
+                      </button>
+                    </>
                   )}
 
-                  {canHrSendBackToGate && isReturningThis && (
-                    <form
-                      onSubmit={(e) => handleHrReturnToGate(e, reg)}
-                      className="bg-orange-50 border border-orange-200 rounded-xl p-3.5 flex flex-col sm:flex-row gap-2.5"
+                  {role === "department" && (
+                    <button
+                      type="button"
+                      disabled={bulkProcessing || selectedIds.length === 0}
+                      onClick={() => handleBulkAction("dept_confirm")}
+                      className="bg-indigo-600 hover:bg-indigo-700 disabled:opacity-40 text-white text-sm sm:text-xs font-semibold px-3.5 py-2.5 sm:px-3 sm:py-2 rounded-lg"
                     >
-                      <input
-                        type="text"
-                        placeholder="Nhập yêu cầu cho Bảo vệ (VD: Kiểm tra lại biển số/tên lái xe với lái xe rồi đăng ký mới)..."
-                        value={hrReworkNote}
-                        onChange={(e) => setHrReworkNote(e.target.value)}
-                        className="flex-1 border border-orange-300 bg-white rounded-lg px-3.5 py-2.5 sm:py-2 text-base sm:text-sm"
-                        autoFocus
-                      />
-                      <div className="flex gap-2">
-                        <button
-                          type="submit"
-                          className="bg-orange-700 hover:bg-orange-800 text-white text-sm sm:text-xs font-semibold px-4 py-2.5 sm:py-2 rounded-lg"
-                        >
-                          Gửi yêu cầu cho Bảo vệ
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setReturningId(null);
-                            setHrReworkNote("");
-                          }}
-                          className="bg-white border text-slate-700 text-sm sm:text-xs font-semibold px-3.5 py-2.5 sm:px-3 sm:py-2 rounded-lg"
-                        >
-                          Hủy
-                        </button>
-                      </div>
-                    </form>
+                      {bulkProcessing ? "Đang xử lý..." : "Bộ phận xác nhận xe đã chọn"}
+                    </button>
+                  )}
+
+                  {role === "gatekeeper" && (
+                    <>
+                      <button
+                        type="button"
+                        disabled={bulkProcessing || selectedIds.length === 0}
+                        onClick={() => handleBulkAction("gate_check_in")}
+                        className="bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 text-white text-sm sm:text-xs font-semibold px-3.5 py-2.5 sm:px-3 sm:py-2 rounded-lg"
+                      >
+                        {bulkProcessing ? "Đang xử lý..." : "Cho vào cổng xe đã chọn"}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={bulkProcessing || selectedIds.length === 0}
+                        onClick={() => handleBulkAction("gate_check_out")}
+                        className="bg-slate-800 hover:bg-slate-900 disabled:opacity-40 text-white text-sm sm:text-xs font-semibold px-3.5 py-2.5 sm:px-3 sm:py-2 rounded-lg"
+                      >
+                        {bulkProcessing ? "Đang xử lý..." : "Xác nhận xe ra đã chọn"}
+                      </button>
+                    </>
+                  )}
+
+                  {role === "admin" && (
+                    <button
+                      type="button"
+                      disabled={bulkProcessing || selectedIds.length === 0}
+                      onClick={() => handleBulkAction("admin_delete")}
+                      className="bg-red-600 hover:bg-red-700 disabled:opacity-40 text-white text-sm sm:text-xs font-semibold px-3.5 py-2.5 sm:px-3 sm:py-2 rounded-lg"
+                    >
+                      {bulkProcessing ? "Đang xóa..." : "Xóa phiếu đã chọn"}
+                    </button>
                   )}
                 </div>
-              );
-            })
-          )}
-        </div>
+              </div>
+            )}
+
+            {/* Danh sách phiếu xe */}
+            <div className="space-y-3.5">
+              {loading ? (
+                <div className="bg-white p-6 rounded-xl border text-center text-base sm:text-sm text-slate-500">
+                  Đang tải dữ liệu...
+                </div>
+              ) : filteredRegistrations.length === 0 ? (
+                <div className="bg-white p-6 rounded-xl border text-center text-base sm:text-sm text-slate-500">
+                  {departmentFilter === "ALL"
+                    ? "Chưa có phiếu đăng ký xe nào."
+                    : `Chưa có phiếu đăng ký xe nào thuộc bộ phận ${departmentFilter}.`}
+                </div>
+              ) : (
+                filteredRegistrations.map((reg) => {
+                  const badge = STATUS_LABELS[reg.status] || { text: reg.status, color: "bg-slate-100 text-slate-700" };
+                  const eligible = isEligibleForRole(reg, role);
+                  const isChecked = selectedIds.includes(reg.id);
+                  const isRejectingThis = rejectingId === reg.id;
+                  const isReturningThis = returningId === reg.id;
+                  const canHrSendBackToGate =
+                    role === "hr" && ["dept_rejected", "rejected"].includes(reg.status);
+                  const showReworkButton =
+                    role === "gatekeeper" &&
+                    ["dept_rejected", "rejected", "rework_requested"].includes(reg.status) &&
+                    !handledReworkIds.includes(reg.id) &&
+                    resubmitFromId !== reg.id;
+
+                  return (
+                    <div
+                      key={reg.id}
+                      className={`bg-white p-4 sm:p-5 rounded-xl border space-y-3.5 ${
+                        isChecked ? "ring-2 ring-blue-500 border-blue-300" : ""
+                      }`}
+                    >
+                      <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3.5">
+                        <div className="flex items-start gap-3">
+                          {eligible && (
+                            <input
+                              type="checkbox"
+                              aria-label={`Chọn xe ${reg.plate_number}`}
+                              checked={isChecked}
+                              onChange={() => toggleSelectOne(reg.id)}
+                              className="mt-1.5 h-5 w-5 sm:h-4 sm:w-4 rounded border-slate-300 text-blue-600 cursor-pointer shrink-0"
+                            />
+                          )}
+
+                          <div className="space-y-1.5 text-base sm:text-sm leading-relaxed">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="text-lg sm:text-base font-bold text-blue-700">{reg.plate_number}</span>
+                              {reg.ticket_code && (
+                                <span className="text-xs font-mono bg-slate-100 text-slate-600 px-2.5 py-1 sm:px-2 sm:py-0.5 rounded">
+                                  {reg.ticket_code}
+                                </span>
+                              )}
+                              <span className={`text-xs font-semibold px-3 py-1 sm:px-2.5 sm:py-0.5 rounded-full ${badge.color}`}>
+                                {badge.text}
+                              </span>
+                              <span className="text-xs bg-slate-100 text-slate-700 px-2.5 py-1 sm:px-2 sm:py-0.5 rounded">
+                                {reg.vehicle_type}
+                              </span>
+                              {reg.target_department && (
+                                <span className="text-xs bg-slate-100 text-slate-700 px-2.5 py-1 sm:px-2 sm:py-0.5 rounded">
+                                  BP: {reg.target_department}
+                                </span>
+                              )}
+                            </div>
+                            <p className="text-slate-800">
+                              <b>Công ty:</b> {reg.company_name} | <b>Tài xế:</b> {reg.driver_name} ({reg.driver_phone})
+                            </p>
+                            <p className="text-slate-800">
+                              <b>Mục đích:</b> {reg.purpose}
+                            </p>
+                            {reg.reject_reason && (
+                              <p className="text-red-600 font-medium">
+                                <b>Lý do từ chối:</b> {reg.reject_reason}
+                              </p>
+                            )}
+                            {reg.rework_note && (
+                              <p className="text-orange-700 font-medium">
+                                <b>Yêu cầu đăng ký lại:</b> {reg.rework_note}
+                              </p>
+                            )}
+                            {reg.paper_form_url && (
+                              <a
+                                href={reg.paper_form_url}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="inline-block text-sm sm:text-xs text-blue-600 underline py-0.5"
+                              >
+                                Xem ảnh tờ khai
+                              </a>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap gap-2">
+                          {role === "hr" && reg.status === "gate_registered" && (
+                            <button
+                              onClick={async () => {
+                                try {
+                                  await updateStep(
+                                    reg,
+                                    "hr_confirmed",
+                                    "Bước 2 - Nhân sự kiểm tra",
+                                    "Xác nhận thông tin hợp lệ",
+                                    "hr",
+                                    "Nhân sự"
+                                  );
+                                } catch (err) {
+                                  alert("Lỗi cập nhật: " + err.message);
+                                }
+                              }}
+                              className="bg-blue-600 text-white text-sm sm:text-xs font-semibold px-4 py-2.5 sm:px-3 sm:py-2 rounded-lg"
+                            >
+                              Nhân sự xác nhận
+                            </button>
+                          )}
+
+                          {role === "department" && reg.status === "hr_confirmed" && (
+                            <>
+                              <button
+                                onClick={async () => {
+                                  try {
+                                    setRejectingId(null);
+                                    setDeptRejectReason("");
+                                    await updateStep(
+                                      reg,
+                                      "dept_confirmed",
+                                      "Bước 3 - Bộ phận xác nhận",
+                                      "Bộ phận đồng ý tiếp nhận",
+                                      "department",
+                                      reg.target_department || activeDepartment || "Bộ phận",
+                                      { reject_reason: null, rework_note: null }
+                                    );
+                                  } catch (err) {
+                                    alert("Lỗi cập nhật: " + err.message);
+                                  }
+                                }}
+                                className="bg-indigo-600 hover:bg-indigo-700 text-white text-sm sm:text-xs font-semibold px-4 py-2.5 sm:px-3 sm:py-2 rounded-lg"
+                              >
+                                Bộ phận xác nhận
+                              </button>
+
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  if (isRejectingThis) {
+                                    setRejectingId(null);
+                                    setDeptRejectReason("");
+                                  } else {
+                                    setRejectingId(reg.id);
+                                    setDeptRejectReason(reg.reject_reason || "");
+                                  }
+                                }}
+                                className="bg-rose-600 hover:bg-rose-700 text-white text-sm sm:text-xs font-semibold px-4 py-2.5 sm:px-3 sm:py-2 rounded-lg"
+                              >
+                                Từ chối
+                              </button>
+                            </>
+                          )}
+
+                          {canHrSendBackToGate && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (isReturningThis) {
+                                  setReturningId(null);
+                                  setHrReworkNote("");
+                                } else {
+                                  setReturningId(reg.id);
+                                  setHrReworkNote(
+                                    reg.rework_note ||
+                                      `Yêu cầu Bảo vệ kiểm tra lại (${reg.reject_reason || "thông tin xe/lái xe"}) và đăng ký lại`
+                                  );
+                                }
+                              }}
+                              className="bg-orange-600 hover:bg-orange-700 text-white text-sm sm:text-xs font-semibold px-4 py-2.5 sm:px-3 sm:py-2 rounded-lg"
+                            >
+                              Yêu cầu Bảo vệ đăng ký lại
+                            </button>
+                          )}
+
+                          {showReworkButton && (
+                            <button
+                              type="button"
+                              onClick={() => applyVehiclePreset(reg, { isRework: true })}
+                              className="bg-amber-600 hover:bg-amber-700 text-white text-sm sm:text-xs font-semibold px-4 py-2.5 sm:px-3 sm:py-2 rounded-lg"
+                            >
+                              Sửa &amp; đăng ký lại
+                            </button>
+                          )}
+
+                          {role === "hr" && reg.status === "dept_confirmed" && (
+                            <button
+                              onClick={() => handleNotifyBoss(reg)}
+                              className="bg-amber-600 text-white text-sm sm:text-xs font-semibold px-4 py-2.5 sm:px-3 sm:py-2 rounded-lg"
+                            >
+                              Trình Sếp phê duyệt
+                            </button>
+                          )}
+
+                          {role === "gatekeeper" && reg.status === "boss_approved" && (
+                            <button
+                              onClick={async () => {
+                                try {
+                                  await updateStep(
+                                    reg,
+                                    "checked_in",
+                                    "Bước 6 - Bảo vệ cho xe vào",
+                                    "Xác nhận xe vào cổng",
+                                    "gatekeeper",
+                                    "Bảo vệ cổng"
+                                  );
+                                } catch (err) {
+                                  alert("Lỗi cập nhật: " + err.message);
+                                }
+                              }}
+                              className="bg-emerald-600 text-white text-sm sm:text-xs font-semibold px-4 py-2.5 sm:px-3 sm:py-2 rounded-lg"
+                            >
+                              Cho xe vào cổng
+                            </button>
+                          )}
+
+                          {role === "gatekeeper" && reg.status === "checked_in" && (
+                            <button
+                              onClick={async () => {
+                                try {
+                                  await updateStep(
+                                    reg,
+                                    "checked_out",
+                                    "Bước 6 - Bảo vệ xác nhận xe ra",
+                                    "Xác nhận xe rời cổng",
+                                    "gatekeeper",
+                                    "Bảo vệ cổng"
+                                  );
+                                } catch (err) {
+                                  alert("Lỗi cập nhật: " + err.message);
+                                }
+                              }}
+                              className="bg-slate-800 text-white text-sm sm:text-xs font-semibold px-4 py-2.5 sm:px-3 sm:py-2 rounded-lg"
+                            >
+                              Xác nhận xe ra
+                            </button>
+                          )}
+
+                          {role === "admin" && (
+                            <button
+                              onClick={() => handleDeleteRegistration(reg)}
+                              className="bg-red-600 hover:bg-red-700 text-white text-sm sm:text-xs font-semibold px-4 py-2.5 sm:px-3 sm:py-2 rounded-lg"
+                            >
+                              Xóa phiếu
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      {role === "department" && reg.status === "hr_confirmed" && isRejectingThis && (
+                        <form
+                          onSubmit={(e) => handleDepartmentReject(e, reg)}
+                          className="bg-rose-50 border border-rose-200 rounded-xl p-3.5 flex flex-col sm:flex-row gap-2.5"
+                        >
+                          <input
+                            type="text"
+                            placeholder="Nhập lý do bộ phận từ chối (bắt buộc)..."
+                            value={deptRejectReason}
+                            onChange={(e) => setDeptRejectReason(e.target.value)}
+                            className="flex-1 border border-rose-300 bg-white rounded-lg px-3.5 py-2.5 sm:py-2 text-base sm:text-sm"
+                            autoFocus
+                          />
+                          <div className="flex gap-2">
+                            <button
+                              type="submit"
+                              className="bg-rose-700 hover:bg-rose-800 text-white text-sm sm:text-xs font-semibold px-4 py-2.5 sm:py-2 rounded-lg"
+                            >
+                              Xác nhận từ chối
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setRejectingId(null);
+                                setDeptRejectReason("");
+                              }}
+                              className="bg-white border text-slate-700 text-sm sm:text-xs font-semibold px-3.5 py-2.5 sm:px-3 sm:py-2 rounded-lg"
+                            >
+                              Hủy
+                            </button>
+                          </div>
+                        </form>
+                      )}
+
+                      {canHrSendBackToGate && isReturningThis && (
+                        <form
+                          onSubmit={(e) => handleHrReturnToGate(e, reg)}
+                          className="bg-orange-50 border border-orange-200 rounded-xl p-3.5 flex flex-col sm:flex-row gap-2.5"
+                        >
+                          <input
+                            type="text"
+                            placeholder="Nhập yêu cầu cho Bảo vệ (VD: Kiểm tra lại biển số/tên lái xe với lái xe rồi đăng ký mới)..."
+                            value={hrReworkNote}
+                            onChange={(e) => setHrReworkNote(e.target.value)}
+                            className="flex-1 border border-orange-300 bg-white rounded-lg px-3.5 py-2.5 sm:py-2 text-base sm:text-sm"
+                            autoFocus
+                          />
+                          <div className="flex gap-2">
+                            <button
+                              type="submit"
+                              className="bg-orange-700 hover:bg-orange-800 text-white text-sm sm:text-xs font-semibold px-4 py-2.5 sm:py-2 rounded-lg"
+                            >
+                              Gửi yêu cầu cho Bảo vệ
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setReturningId(null);
+                                setHrReworkNote("");
+                              }}
+                              className="bg-white border text-slate-700 text-sm sm:text-xs font-semibold px-3.5 py-2.5 sm:px-3 sm:py-2 rounded-lg"
+                            >
+                              Hủy
+                            </button>
+                          </div>
+                        </form>
+                      )}
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </>
+        )}
       </div>
     </div>
   );
