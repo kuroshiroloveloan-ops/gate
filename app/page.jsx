@@ -228,75 +228,10 @@ export default function HomePage() {
     return unlockedKeys.includes(currentAccessKey);
   }, [currentAccessKey, unlockedKeys]);
 
-  useEffect(() => {
-    if (!isCurrentUnlocked && !authModal) {
-      setAuthModal({
-        nextRole: role,
-        nextDept: role === "department" ? activeDepartment : "",
-        filterAfterAuth: role === "department" ? activeDepartment : null,
-        isInitial: true,
-      });
-      setPasswordInput("");
-      setPasswordError("");
-    }
-  }, [isCurrentUnlocked, authModal, role, activeDepartment]);
-
   const pendingNotifications = useMemo(
     () => registrations.filter((r) => isEligibleForRole(r, role, activeDepartment)),
     [registrations, role, activeDepartment]
   );
-
-  async function handleEnableWebPush() {
-    if (typeof window === "undefined") return;
-    if (!("serviceWorker" in navigator) || !("PushManager" in window)) {
-      alert("Thiết bị hoặc trình duyệt này không hỗ trợ Web Push.");
-      return;
-    }
-
-    const vapidPublicKey = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY;
-    if (!vapidPublicKey) {
-      alert("Chưa cấu hình biến môi trường NEXT_PUBLIC_VAPID_PUBLIC_KEY trên Vercel.");
-      return;
-    }
-
-    setSubscribingPush(true);
-    try {
-      const permission = await Notification.requestPermission();
-      if (permission !== "granted") {
-        alert("Bạn chưa cấp quyền nhận thông báo trên thiết bị.");
-        return;
-      }
-
-      const swReg = await navigator.serviceWorker.ready;
-      const sub = await swReg.pushManager.subscribe({
-        userVisibleOnly: true,
-        applicationServerKey: urlBase64ToUint8Array(vapidPublicKey),
-      });
-
-      const subJson = sub.toJSON();
-      const deptVal = role === "department" ? activeDepartment : "";
-
-      const { error } = await supabase.from("push_subscriptions").upsert(
-        {
-          endpoint: subJson.endpoint,
-          subscription: subJson,
-          role_key: role,
-          department_name: deptVal,
-          updated_at: new Date().toISOString(),
-        },
-        { onConflict: "endpoint" }
-      );
-
-      if (error) throw error;
-
-      const label = getAccessDisplayName(role, activeDepartment);
-      alert(`Đã bật thông báo đẩy Web Push cho ${label}!`);
-    } catch (err) {
-      alert("Lỗi bật thông báo đẩy: " + err.message);
-    } finally {
-      setSubscribingPush(false);
-    }
-  }
 
   function resetInteractionStates() {
     setSelectedIds([]);
@@ -306,30 +241,33 @@ export default function HomePage() {
     setHrReworkNote("");
   }
 
+  function openPasswordModal(targetRole, targetDept = "", filterAfterAuth = null) {
+    const resolvedDept = targetRole === "department" ? targetDept || activeDepartment : "";
+    setAuthModal({
+      nextRole: targetRole,
+      nextDept: resolvedDept,
+      filterAfterAuth,
+    });
+    setPasswordInput("");
+    setPasswordError("");
+  }
+
   function requestAccess(nextRole, nextDept = "", filterAfterAuth = null) {
     const resolvedDept = nextRole === "department" ? nextDept || activeDepartment : "";
     const key = getAccessKey(nextRole, resolvedDept);
 
-    if (unlockedKeys.includes(key)) {
-      setRole(nextRole);
-      if (nextRole === "department") {
-        setActiveDepartment(resolvedDept);
-      }
-      if (filterAfterAuth !== null) {
-        setDepartmentFilter(filterAfterAuth);
-      }
-      resetInteractionStates();
-      return;
+    setRole(nextRole);
+    if (nextRole === "department") {
+      setActiveDepartment(resolvedDept);
     }
+    if (filterAfterAuth !== null) {
+      setDepartmentFilter(filterAfterAuth);
+    }
+    resetInteractionStates();
 
-    setAuthModal({
-      nextRole,
-      nextDept: resolvedDept,
-      filterAfterAuth,
-      isInitial: false,
-    });
-    setPasswordInput("");
-    setPasswordError("");
+    if (!unlockedKeys.includes(key)) {
+      openPasswordModal(nextRole, resolvedDept, filterAfterAuth);
+    }
   }
 
   function handlePasswordSubmit(e) {
@@ -1057,19 +995,17 @@ export default function HomePage() {
             </div>
 
             <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2.5 pt-1">
-              {!authModal.isInitial && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setAuthModal(null);
-                    setPasswordInput("");
-                    setPasswordError("");
-                  }}
-                  className="border bg-white hover:bg-slate-50 text-slate-700 font-semibold px-4 py-2.5 rounded-xl text-base sm:text-sm"
-                >
-                  Hủy
-                </button>
-              )}
+              <button
+                type="button"
+                onClick={() => {
+                  setAuthModal(null);
+                  setPasswordInput("");
+                  setPasswordError("");
+                }}
+                className="border bg-white hover:bg-slate-50 text-slate-700 font-semibold px-4 py-2.5 rounded-xl text-base sm:text-sm"
+              >
+                Đóng / Đổi BP khác
+              </button>
               <button
                 type="submit"
                 className="bg-blue-600 hover:bg-blue-700 text-white font-semibold px-5 py-2.5 rounded-xl text-base sm:text-sm"
@@ -1134,10 +1070,15 @@ export default function HomePage() {
               )}
             </div>
             <p className="text-sm sm:text-xs text-slate-500">
-              Đang dùng:{" "}
+              Đang chọn:{" "}
               <b className="text-slate-800">
                 {role === "department" ? `${ROLE_LABELS.department} - ${activeDepartment}` : ROLE_LABELS[role]}
-              </b>
+              </b>{" "}
+              {isCurrentUnlocked ? (
+                <span className="text-emerald-700 font-semibold">(Đã mở khóa)</span>
+              ) : (
+                <span className="text-amber-700 font-semibold">(Chưa mở khóa)</span>
+              )}
             </p>
           </div>
 
@@ -1178,13 +1119,27 @@ export default function HomePage() {
               </select>
             )}
 
-            {isCurrentUnlocked && (
+            {isCurrentUnlocked ? (
               <button
                 type="button"
                 onClick={handleLockCurrentAccess}
                 className="border bg-slate-100 hover:bg-slate-200 text-slate-800 text-base sm:text-sm font-semibold px-3.5 py-2.5 sm:py-2 rounded-lg"
               >
                 Khóa / Đổi MK
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() =>
+                  openPasswordModal(
+                    role,
+                    role === "department" ? activeDepartment : "",
+                    role === "department" ? activeDepartment : null
+                  )
+                }
+                className="bg-blue-600 hover:bg-blue-700 text-white text-base sm:text-sm font-semibold px-3.5 py-2.5 sm:py-2 rounded-lg"
+              >
+                Nhập mật khẩu
               </button>
             )}
 
@@ -1236,24 +1191,37 @@ export default function HomePage() {
         )}
 
         {!isCurrentUnlocked ? (
-          <div className="bg-white p-6 rounded-xl border text-center space-y-3">
-            <p className="text-base font-semibold text-slate-800">
-              {getAccessDisplayName(role, activeDepartment)} đang bị khóa.
+          <div className="bg-white p-5 sm:p-6 rounded-xl border text-center space-y-3">
+            <p className="text-base sm:text-lg font-semibold text-slate-800">
+              Bạn đang xem ở chế độ khóa cho: {getAccessDisplayName(role, activeDepartment)}
             </p>
-            <button
-              type="button"
-              onClick={() =>
-                setAuthModal({
-                  nextRole: role,
-                  nextDept: role === "department" ? activeDepartment : "",
-                  filterAfterAuth: role === "department" ? activeDepartment : null,
-                  isInitial: false,
-                })
-              }
-              className="bg-blue-600 hover:bg-blue-700 text-white font-semibold px-5 py-2.5 rounded-lg text-sm"
-            >
-              Nhập mật khẩu để mở khóa
-            </button>
+            <p className="text-sm text-slate-500">
+              Hãy chọn đúng Vai trò / Bộ phận ở thanh phía trên, hoặc bấm nút dưới để nhập mật khẩu mở khóa.
+            </p>
+            <div className="flex flex-wrap justify-center gap-2.5 pt-1">
+              <button
+                type="button"
+                onClick={() =>
+                  openPasswordModal(
+                    role,
+                    role === "department" ? activeDepartment : "",
+                    role === "department" ? activeDepartment : null
+                  )
+                }
+                className="bg-blue-600 hover:bg-blue-700 text-white font-semibold px-5 py-2.5 rounded-lg text-sm"
+              >
+                Nhập mật khẩu {getAccessDisplayName(role, activeDepartment)}
+              </button>
+              {role !== "department" && (
+                <button
+                  type="button"
+                  onClick={() => requestAccess("department", activeDepartment, activeDepartment)}
+                  className="bg-slate-100 hover:bg-slate-200 text-slate-800 font-semibold px-4 py-2.5 rounded-lg text-sm"
+                >
+                  Chuyển sang Bộ phận ({activeDepartment})
+                </button>
+              )}
+            </div>
           </div>
         ) : (
           <>
