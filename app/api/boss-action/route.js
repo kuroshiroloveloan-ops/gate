@@ -74,9 +74,11 @@ function renderResultHtml(title, reg, isSuccess) {
     <h2 style="color:${color}; font-size:20px; margin-bottom:16px;">${title}</h2>
     <div style="text-align:left; font-size:15px; line-height:1.7; background:#f1f5f9; padding:14px; border-radius:10px;">
       <div><b>车牌 / Biển số:</b> ${reg.plate_number}</div>
+      <div><b>车型 / Loại xe:</b> ${reg.vehicle_type || "-"}</div>
       <div><b>承运单位 / Đơn vị:</b> ${reg.company_name}</div>
       <div><b>司机 / Tài xế:</b> ${reg.driver_name} (${reg.driver_phone})</div>
       <div><b>事由 / Mục đích:</b> ${reg.purpose}</div>
+      <div><b>对接部门 / Bộ phận:</b> ${reg.target_department || "-"}</div>
     </div>
     <p style="color:#64748b; font-size:13px; margin-top:16px;">Hệ thống cổng bảo vệ đã tự động cập nhật trạng thái.</p>
   </div>
