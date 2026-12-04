@@ -115,6 +115,25 @@ function playAlertBeep() {
   }
 }
 
+function urlBase64ToUint8Array(base64String) {
+  const padding = "=".repeat((4 - (base64String.length % 4)) % 4);
+  const base64 = (base64String + padding).replace(/-/g, "+").replace(/_/g, "/");
+  const rawData = window.atob(base64);
+  return Uint8Array.from([...rawData].map((char) => char.charCodeAt(0)));
+}
+
+async function triggerPushAlert({ title, body, roleKey = null, departmentName = null }) {
+  try {
+    await fetch("/api/send-push", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ title, body, url: "/", roleKey, departmentName }),
+    });
+  } catch {
+    // Không làm gián đoạn luồng chính nếu gửi push gặp lỗi mạng tạm thời
+  }
+}
+
 export default function HomePage() {
   const [role, setRole] = useState("gatekeeper");
   const [activeDepartment, setActiveDepartment] = useState("Kinh Doanh");
@@ -143,6 +162,7 @@ export default function HomePage() {
   const [soundEnabled, setSoundEnabled] = useState(true);
   const [alertBanner, setAlertBanner] = useState("");
   const [bellOpen, setBellOpen] = useState(false);
+  const [subscribingPush, setSubscribingPush] = useState(false);
   const prevSnapshotsRef = useRef(null);
 
   const [plateNumber, setPlateNumber] = useState("");
@@ -225,6 +245,58 @@ export default function HomePage() {
     () => registrations.filter((r) => isEligibleForRole(r, role, activeDepartment)),
     [registrations, role, activeDepartment]
   );
+
+  async function handleEnableWebPush() {
+    if (typeof window === "undefined") return;
+    if (!("serviceWorker" in navigator) || !("PushManager" in window)) {
+      alert("Thiết bị hoặc trình duyệt này không hỗ trợ Web Push.");
+      return;
+    }
+
+    const vapidPublicKey = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY;
+    if (!vapidPublicKey) {
+      alert("Chưa cấu hình biến môi trường NEXT_PUBLIC_VAPID_PUBLIC_KEY trên Vercel.");
+      return;
+    }
+
+    setSubscribingPush(true);
+    try {
+      const permission = await Notification.requestPermission();
+      if (permission !== "granted") {
+        alert("Bạn chưa cấp quyền nhận thông báo trên thiết bị.");
+        return;
+      }
+
+      const swReg = await navigator.serviceWorker.ready;
+      const sub = await swReg.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: urlBase64ToUint8Array(vapidPublicKey),
+      });
+
+      const subJson = sub.toJSON();
+      const deptVal = role === "department" ? activeDepartment : "";
+
+      const { error } = await supabase.from("push_subscriptions").upsert(
+        {
+          endpoint: subJson.endpoint,
+          subscription: subJson,
+          role_key: role,
+          department_name: deptVal,
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: "endpoint" }
+      );
+
+      if (error) throw error;
+
+      const label = getAccessDisplayName(role, activeDepartment);
+      alert(`Đã bật thông báo đẩy Web Push cho ${label}!`);
+    } catch (err) {
+      alert("Lỗi bật thông báo đẩy: " + err.message);
+    } finally {
+      setSubscribingPush(false);
+    }
+  }
 
   function resetInteractionStates() {
     setSelectedIds([]);
@@ -496,17 +568,19 @@ export default function HomePage() {
 
       const approvalToken = Math.random().toString(36).slice(2) + Date.now().toString(36);
       const ticketCode = `XE-${new Date().toISOString().slice(2, 10).replace(/-/g, "")}-${Math.floor(1000 + Math.random() * 9000)}`;
+      const cleanPlate = plateNumber.trim().toUpperCase();
+      const cleanCompany = companyName.trim();
 
       const { data: inserted, error: insertErr } = await supabase
         .from("vehicle_registrations")
         .insert({
           ticket_code: ticketCode,
-          plate_number: plateNumber.trim().toUpperCase(),
+          plate_number: cleanPlate,
           vehicle_type: vehicleType,
           target_department: targetDepartment,
           driver_name: driverName.trim(),
           driver_phone: driverPhone.trim(),
-          company_name: companyName.trim(),
+          company_name: cleanCompany,
           purpose: purpose.trim(),
           paper_form_url: paperFormUrl,
           status: "gate_registered",
@@ -547,6 +621,12 @@ export default function HomePage() {
         });
       }
 
+      await triggerPushAlert({
+        title: "Xe mới chờ Nhân sự xác nhận",
+        body: `Biển số ${cleanPlate} (${cleanCompany}) gửi tới BP ${targetDepartment}`,
+        roleKey: "hr",
+      });
+
       setPlateNumber("");
       setVehicleType("Xe Tải");
       setTargetDepartment("Kinh Doanh");
@@ -563,6 +643,42 @@ export default function HomePage() {
       alert("Lỗi đăng ký: " + err.message);
     } finally {
       setSubmitting(false);
+    }
+  }
+
+  async function dispatchPushForStep(reg, nextStatus, extraNote = "") {
+    const dept = (reg.target_department || "").trim();
+    if (nextStatus === "hr_confirmed") {
+      await triggerPushAlert({
+        title: `Xe chờ Bộ phận ${dept || ""} duyệt`,
+        body: `Biển số ${reg.plate_number} (${reg.company_name}) chờ xác nhận tiếp nhận`,
+        roleKey: "department",
+        departmentName: dept || null,
+      });
+    } else if (nextStatus === "dept_confirmed") {
+      await triggerPushAlert({
+        title: "Xe chờ Nhân sự trình Sếp",
+        body: `Biển số ${reg.plate_number} đã được BP ${dept || ""} đồng ý`,
+        roleKey: "hr",
+      });
+    } else if (nextStatus === "dept_rejected" || nextStatus === "rejected") {
+      await triggerPushAlert({
+        title: "Phiếu xe bị từ chối",
+        body: `Biển số ${reg.plate_number}: ${extraNote || "Vui lòng kiểm tra trên hệ thống"}`,
+        roleKey: "hr",
+      });
+    } else if (nextStatus === "rework_requested") {
+      await triggerPushAlert({
+        title: "Yêu cầu Bảo vệ đăng ký lại",
+        body: `Biển số ${reg.plate_number}: ${extraNote || "Kiểm tra lại thông tin với lái xe"}`,
+        roleKey: "gatekeeper",
+      });
+    } else if (nextStatus === "boss_approved") {
+      await triggerPushAlert({
+        title: "Xe được phép vào cổng",
+        body: `Biển số ${reg.plate_number} (${reg.company_name}) đã được duyệt`,
+        roleKey: "gatekeeper",
+      });
     }
   }
 
@@ -599,6 +715,8 @@ export default function HomePage() {
       actor_role: actorRole,
       note: logNote,
     });
+
+    await dispatchPushForStep(reg, nextStatus, logNote);
 
     if (shouldRefresh) {
       await fetchRegistrations();
@@ -1004,6 +1122,16 @@ export default function HomePage() {
               >
                 {soundEnabled ? "🔊 Chuông: Bật" : "🔇 Chuông: Tắt"}
               </button>
+              {isCurrentUnlocked && (
+                <button
+                  type="button"
+                  disabled={subscribingPush}
+                  onClick={handleEnableWebPush}
+                  className="px-3 py-1.5 rounded-full text-xs font-semibold border bg-indigo-50 hover:bg-indigo-100 border-indigo-300 text-indigo-900"
+                >
+                  {subscribingPush ? "Đang bật Push..." : "📲 Bật thông báo đẩy"}
+                </button>
+              )}
             </div>
             <p className="text-sm sm:text-xs text-slate-500">
               Đang dùng:{" "}
