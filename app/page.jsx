@@ -46,6 +46,7 @@ function isEligibleForRole(reg, currentRole) {
 
 export default function HomePage() {
   const [role, setRole] = useState("gatekeeper");
+  const [departmentFilter, setDepartmentFilter] = useState("ALL");
   const [registrations, setRegistrations] = useState([]);
   const [loading, setLoading] = useState(true);
   const [selectedIds, setSelectedIds] = useState([]);
@@ -94,19 +95,40 @@ export default function HomePage() {
     };
   }, []);
 
-  useEffect(() => {
-    const validSet = new Set(registrations.map((r) => r.id));
-    setSelectedIds((prev) => prev.filter((id) => validSet.has(id)));
+  const departmentCounts = useMemo(() => {
+    const counts = { ALL: registrations.length };
+    for (const dept of DEPARTMENTS) {
+      counts[dept] = 0;
+    }
+    for (const r of registrations) {
+      const dept = (r.target_department || "").trim();
+      if (dept) {
+        counts[dept] = (counts[dept] || 0) + 1;
+      }
+    }
+    return counts;
   }, [registrations]);
 
+  const filteredRegistrations = useMemo(() => {
+    if (departmentFilter === "ALL") return registrations;
+    return registrations.filter(
+      (r) => (r.target_department || "").trim() === departmentFilter
+    );
+  }, [registrations, departmentFilter]);
+
+  useEffect(() => {
+    const validSet = new Set(filteredRegistrations.map((r) => r.id));
+    setSelectedIds((prev) => prev.filter((id) => validSet.has(id)));
+  }, [filteredRegistrations]);
+
   const selectableRegistrations = useMemo(
-    () => registrations.filter((r) => isEligibleForRole(r, role)),
-    [registrations, role]
+    () => filteredRegistrations.filter((r) => isEligibleForRole(r, role)),
+    [filteredRegistrations, role]
   );
 
   const selectedRecords = useMemo(
-    () => registrations.filter((r) => selectedIds.includes(r.id)),
-    [registrations, selectedIds]
+    () => filteredRegistrations.filter((r) => selectedIds.includes(r.id)),
+    [filteredRegistrations, selectedIds]
   );
 
   const savedVehicles = useMemo(() => {
@@ -629,7 +651,7 @@ export default function HomePage() {
   }
 
   function handleExportExcel() {
-    const rows = registrations.map((r, idx) => ({
+    const rows = filteredRegistrations.map((r, idx) => ({
       STT: idx + 1,
       "Mã phiếu": r.ticket_code || "",
       "Biển số xe": r.plate_number,
@@ -654,14 +676,15 @@ export default function HomePage() {
   }
 
   return (
-    <div className="min-h-screen bg-slate-50 p-4 md:p-6">
-      <div className="max-w-5xl mx-auto space-y-5">
+    <div className="min-h-screen bg-slate-50 p-3 md:p-6">
+      <div className="max-w-5xl mx-auto space-y-4">
+        {/* Header */}
         <div className="bg-white p-4 rounded-xl border flex flex-col md:flex-row md:items-center md:justify-between gap-3">
           <div>
-            <h1 className="text-xl font-bold text-slate-900">Kiểm Soát Xe Ra Vào Cổng</h1>
+            <h1 className="text-lg md:text-xl font-bold text-slate-900">Kiểm Soát Xe Ra Vào Cổng</h1>
             <p className="text-xs text-slate-500">Quy trình phê duyệt 6 bước &amp; đồng bộ realtime</p>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <select
               value={role}
               onChange={(e) => {
@@ -672,7 +695,7 @@ export default function HomePage() {
                 setReturningId(null);
                 setHrReworkNote("");
               }}
-              className="border rounded-lg px-3 py-2 text-sm font-medium bg-white"
+              className="flex-1 sm:flex-none border rounded-lg px-3 py-2 text-sm font-medium bg-white"
             >
               <option value="gatekeeper">Vai trò: Bảo vệ cổng</option>
               <option value="hr">Vai trò: Nhân sự</option>
@@ -688,6 +711,7 @@ export default function HomePage() {
           </div>
         </div>
 
+        {/* Form Bước 1: Bảo vệ cổng */}
         {role === "gatekeeper" && (
           <form onSubmit={handleCreateRegistration} className="bg-white p-4 rounded-xl border space-y-3">
             <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
@@ -831,6 +855,7 @@ export default function HomePage() {
           </form>
         )}
 
+        {/* Cấu hình Admin */}
         {role === "admin" && (
           <form onSubmit={handleSaveSettings} className="bg-white p-4 rounded-xl border space-y-3">
             <h2 className="font-semibold text-slate-800">Cấu hình thông báo WxPusher</h2>
@@ -866,6 +891,63 @@ export default function HomePage() {
           </form>
         )}
 
+        {/* Bộ lọc nhanh theo từng bộ phận (gọn trên điện thoại) */}
+        <div className="bg-white p-3 rounded-xl border space-y-2">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold text-slate-600">Lọc theo bộ phận:</span>
+            {departmentFilter !== "ALL" && (
+              <button
+                type="button"
+                onClick={() => {
+                  setDepartmentFilter("ALL");
+                  setSelectedIds([]);
+                }}
+                className="text-xs text-blue-600 underline font-medium"
+              >
+                Xem tất cả
+              </button>
+            )}
+          </div>
+          <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+            <button
+              type="button"
+              onClick={() => {
+                setDepartmentFilter("ALL");
+                setSelectedIds([]);
+              }}
+              className={`shrink-0 px-3 py-1.5 rounded-full text-xs font-semibold transition ${
+                departmentFilter === "ALL"
+                  ? "bg-slate-900 text-white"
+                  : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+              }`}
+            >
+              Tất cả ({departmentCounts.ALL || 0})
+            </button>
+            {DEPARTMENTS.map((dept) => {
+              const active = departmentFilter === dept;
+              const count = departmentCounts[dept] || 0;
+              return (
+                <button
+                  key={dept}
+                  type="button"
+                  onClick={() => {
+                    setDepartmentFilter(dept);
+                    setSelectedIds([]);
+                  }}
+                  className={`shrink-0 px-3 py-1.5 rounded-full text-xs font-semibold transition ${
+                    active
+                      ? "bg-blue-600 text-white"
+                      : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+                  }`}
+                >
+                  {dept} ({count})
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Thanh chọn nhiều xe & thao tác hàng loạt */}
         {selectableRegistrations.length > 0 && (
           <div className="bg-white p-3.5 rounded-xl border flex flex-col md:flex-row md:items-center md:justify-between gap-3">
             <div className="flex flex-wrap items-center gap-2 text-xs">
@@ -958,17 +1040,20 @@ export default function HomePage() {
           </div>
         )}
 
+        {/* Danh sách phiếu xe */}
         <div className="space-y-3">
           {loading ? (
             <div className="bg-white p-6 rounded-xl border text-center text-sm text-slate-500">
               Đang tải dữ liệu...
             </div>
-          ) : registrations.length === 0 ? (
+          ) : filteredRegistrations.length === 0 ? (
             <div className="bg-white p-6 rounded-xl border text-center text-sm text-slate-500">
-              Chưa có phiếu đăng ký xe nào.
+              {departmentFilter === "ALL"
+                ? "Chưa có phiếu đăng ký xe nào."
+                : `Chưa có phiếu đăng ký xe nào thuộc bộ phận ${departmentFilter}.`}
             </div>
           ) : (
-            registrations.map((reg) => {
+            filteredRegistrations.map((reg) => {
               const badge = STATUS_LABELS[reg.status] || { text: reg.status, color: "bg-slate-100 text-slate-700" };
               const eligible = isEligibleForRole(reg, role);
               const isChecked = selectedIds.includes(reg.id);
