@@ -38,29 +38,37 @@ export async function POST(req) {
       return NextResponse.json({ error: "Không tìm thấy phiếu xe" }, { status: 404 });
     }
 
-    const baseUrl = (process.env.NEXT_PUBLIC_APP_URL || "").trim().replace(/\/+$/, "");
-    const approveUrl = `${baseUrl}/boss-approve/${reg.id}?token=${encodeURIComponent(reg.approval_token || "")}`;
+    // Tự động lấy tên miền thực tế nếu NEXT_PUBLIC_APP_URL chưa nhận
+    const host = req.headers.get("x-forwarded-host") || req.headers.get("host") || "";
+    const proto = req.headers.get("x-forwarded-proto") || "https";
+    const fallbackOrigin = host ? `${proto}://${host}` : "";
+    const baseUrl = (process.env.NEXT_PUBLIC_APP_URL || fallbackOrigin)
+      .trim()
+      .replace(/\/+$/, "");
 
-    const htmlContent = `
-      <div>
-        <h3>入厂车辆审批 / Phê duyệt xe vào cổng</h3>
-        <p><b>车牌 / Biển số:</b> ${reg.plate_number}</p>
-        <p><b>承运单位 / Đơn vị vận tải:</b> ${reg.company_name}</p>
-        <p><b>司机 / Tài xế:</b> ${reg.driver_name} (${reg.driver_phone})</p>
-        <p><b>事由 / Mục đích:</b> ${reg.purpose}</p>
-        <p><b>对接部门 / Bộ phận:</b> ${reg.target_department || ""}</p>
-        <p><a href="${approveUrl}">👉 点击查看申报单并审批 / Xem tờ khai & Phê duyệt</a></p>
-      </div>
-    `;
+    const approveUrl = `${baseUrl}/boss-approve/${reg.id}?token=${encodeURIComponent(
+      reg.approval_token || ""
+    )}`;
+
+    const textContent = [
+      "【入厂车辆审批 / Phê duyệt xe vào cổng】",
+      `车牌 / Biển số: ${reg.plate_number}`,
+      `承运单位 / Đơn vị: ${reg.company_name}`,
+      `司机 / Tài xế: ${reg.driver_name} (${reg.driver_phone})`,
+      `事由 / Mục đích: ${reg.purpose}`,
+      `对接部门 / Bộ phận: ${reg.target_department || "-"}`,
+      "",
+      `👉 点击审批 / Link phê duyệt: ${approveUrl}`,
+    ].join("\n");
 
     const wxRes = await fetch("https://wxpusher.zjiecode.com/api/send/message", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         appToken,
-        contentType: 2,
+        contentType: 1,
         summary: `审批进厂: ${reg.plate_number} (${reg.company_name})`,
-        content: htmlContent,
+        content: textContent,
         uids,
         url: approveUrl,
       }),
@@ -71,7 +79,7 @@ export async function POST(req) {
       return NextResponse.json({ error: wxJson.msg || "WxPusher gửi thất bại" }, { status: 500 });
     }
 
-    return NextResponse.json({ ok: true });
+    return NextResponse.json({ ok: true, approveUrl });
   } catch (err) {
     return NextResponse.json({ error: err.message }, { status: 500 });
   }
