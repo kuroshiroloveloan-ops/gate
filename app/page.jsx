@@ -199,6 +199,26 @@ export default function HomePage() {
     }
   }
 
+  async function handleDeleteRegistration(reg) {
+    const ok = confirm(
+      `Bạn có chắc muốn xóa phiếu xe biển số ${reg.plate_number} không? Thao tác này sẽ xóa cả lịch sử duyệt liên quan.`
+    );
+    if (!ok) return;
+
+    try {
+      await supabase.from("approval_logs").delete().eq("registration_id", reg.id);
+      const { error } = await supabase
+        .from("vehicle_registrations")
+        .delete()
+        .eq("id", reg.id);
+      if (error) throw error;
+
+      fetchRegistrations();
+    } catch (err) {
+      alert("Lỗi xóa phiếu: " + err.message);
+    }
+  }
+
   async function handleNotifyBoss(reg) {
     try {
       await updateStep(
@@ -511,6 +531,15 @@ export default function HomePage() {
                         className="bg-slate-800 text-white text-xs font-semibold px-3 py-2 rounded-lg"
                       >
                         Xác nhận xe ra
+                      </button>
+                    )}
+
+                    {role === "admin" && (
+                      <button
+                        onClick={() => handleDeleteRegistration(reg)}
+                        className="bg-red-600 hover:bg-red-700 text-white text-xs font-semibold px-3 py-2 rounded-lg"
+                      >
+                        Xóa phiếu
                       </button>
                     )}
                   </div>
