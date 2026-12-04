@@ -1,10 +1,10 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { Suspense, useEffect, useState } from "react";
 import { useParams, useSearchParams } from "next/navigation";
 import { supabase } from "../../../lib/supabase";
 
-export default function BossApprovePage() {
+function BossApproveContent() {
   const params = useParams();
   const searchParams = useSearchParams();
   const id = params?.id;
@@ -127,5 +127,13 @@ export default function BossApprovePage() {
         </div>
       </div>
     </div>
+  );
+}
+
+export default function BossApprovePage() {
+  return (
+    <Suspense fallback={<div className="max-w-xl mx-auto p-6 text-center">加载中 / Đang tải...</div>}>
+      <BossApproveContent />
+    </Suspense>
   );
 }
