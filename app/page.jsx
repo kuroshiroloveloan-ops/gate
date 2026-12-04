@@ -67,7 +67,7 @@ function getExpectedPassword(targetRole, deptName = "") {
 
 function getAccessDisplayName(targetRole, deptName = "") {
   if (targetRole === "department") {
-    return deptName ? `Bộ phận ${deptName}` : "Bộ phận tiếp nhận";
+    return deptName ? `Bộ phận ${deptName}` : "Chưa chọn bộ phận";
   }
   return ROLE_LABELS[targetRole] || targetRole;
 }
@@ -79,8 +79,8 @@ function isEligibleForRole(reg, currentRole, currentDept = "") {
     return reg.status === "gate_registered" || reg.status === "dept_confirmed";
   }
   if (currentRole === "department") {
-    const matchDept = !currentDept || (reg.target_department || "").trim() === currentDept;
-    return reg.status === "hr_confirmed" && matchDept;
+    if (!currentDept) return false;
+    return reg.status === "hr_confirmed" && (reg.target_department || "").trim() === currentDept;
   }
   if (currentRole === "gatekeeper") {
     return reg.status === "boss_approved" || reg.status === "checked_in";
@@ -138,7 +138,7 @@ export default function HomePage() {
   const [mounted, setMounted] = useState(false);
   const [nowMs, setNowMs] = useState(0);
   const [role, setRole] = useState("gatekeeper");
-  const [activeDepartment, setActiveDepartment] = useState("Kinh Doanh");
+  const [activeDepartment, setActiveDepartment] = useState("");
   const [departmentFilter, setDepartmentFilter] = useState("ALL");
 
   const [unlockedKeys, setUnlockedKeys] = useState([]);
@@ -244,6 +244,10 @@ export default function HomePage() {
 
   async function handleEnableWebPush() {
     if (typeof window === "undefined") return;
+    if (role === "department" && !activeDepartment) {
+      alert("Vui lòng chọn bộ phận trước khi bật thông báo đẩy.");
+      return;
+    }
     if (!("serviceWorker" in navigator) || !("PushManager" in window)) {
       alert("Thiết bị hoặc trình duyệt này không hỗ trợ Web Push.");
       return;
@@ -303,31 +307,52 @@ export default function HomePage() {
   }
 
   function openPasswordModal(targetRole, targetDept = "", filterAfterAuth = null) {
-    const resolvedDept = targetRole === "department" ? targetDept || activeDepartment : "";
+    if (targetRole === "department" && !targetDept) {
+      alert("Vui lòng chọn bộ phận trước khi nhập mật khẩu.");
+      return;
+    }
     setAuthModal({
       nextRole: targetRole,
-      nextDept: resolvedDept,
+      nextDept: targetDept,
       filterAfterAuth,
     });
     setPasswordInput("");
     setPasswordError("");
   }
 
-  function requestAccess(nextRole, nextDept = "", filterAfterAuth = null) {
-    const resolvedDept = nextRole === "department" ? nextDept || activeDepartment : "";
-    const key = getAccessKey(nextRole, resolvedDept);
-
-    setRole(nextRole);
-    if (nextRole === "department") {
-      setActiveDepartment(resolvedDept);
-    }
-    if (filterAfterAuth !== null) {
-      setDepartmentFilter(filterAfterAuth);
-    }
+  function handleRoleChange(chosenRole) {
+    setRole(chosenRole);
     resetInteractionStates();
 
+    if (chosenRole === "department") {
+      setActiveDepartment("");
+      setDepartmentFilter("ALL");
+      setAuthModal(null);
+      return;
+    }
+
+    setDepartmentFilter("ALL");
+    const key = getAccessKey(chosenRole, "");
     if (!unlockedKeys.includes(key)) {
-      openPasswordModal(nextRole, resolvedDept, filterAfterAuth);
+      openPasswordModal(chosenRole, "", null);
+    }
+  }
+
+  function handleDepartmentSelect(dept) {
+    resetInteractionStates();
+    if (!dept) {
+      setActiveDepartment("");
+      setDepartmentFilter("ALL");
+      setAuthModal(null);
+      return;
+    }
+
+    setActiveDepartment(dept);
+    setDepartmentFilter(dept);
+
+    const key = getAccessKey("department", dept);
+    if (!unlockedKeys.includes(key)) {
+      openPasswordModal("department", dept, dept);
     }
   }
 
@@ -1136,7 +1161,11 @@ export default function HomePage() {
             <p className="text-sm sm:text-xs text-slate-500">
               Đang chọn:{" "}
               <b className="text-slate-800">
-                {role === "department" ? `${ROLE_LABELS.department} - ${activeDepartment}` : ROLE_LABELS[role]}
+                {role === "department"
+                  ? activeDepartment
+                    ? `${ROLE_LABELS.department} - ${activeDepartment}`
+                    : `${ROLE_LABELS.department} (Chưa chọn bộ phận)`
+                  : ROLE_LABELS[role]}
               </b>{" "}
               {canOperate ? (
                 <span className="text-emerald-700 font-semibold">(Đã mở khóa)</span>
@@ -1149,14 +1178,7 @@ export default function HomePage() {
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
             <select
               value={role}
-              onChange={(e) => {
-                const chosenRole = e.target.value;
-                if (chosenRole === "department") {
-                  requestAccess("department", activeDepartment, activeDepartment);
-                } else {
-                  requestAccess(chosenRole, "", null);
-                }
-              }}
+              onChange={(e) => handleRoleChange(e.target.value)}
               className="border rounded-lg px-3.5 py-2.5 sm:py-2 text-base sm:text-sm font-medium bg-white"
             >
               <option value="gatekeeper">Vai trò: Bảo vệ cổng</option>
@@ -1167,14 +1189,12 @@ export default function HomePage() {
 
             {role === "department" && (
               <select
-                aria-label="Chọn bộ phận đang đăng nhập"
+                aria-label="Chọn bộ phận xác nhận"
                 value={activeDepartment}
-                onChange={(e) => {
-                  const dept = e.target.value;
-                  requestAccess("department", dept, dept);
-                }}
+                onChange={(e) => handleDepartmentSelect(e.target.value)}
                 className="border rounded-lg px-3.5 py-2.5 sm:py-2 text-base sm:text-sm font-medium bg-white"
               >
+                <option value="">-- Chọn BP xác nhận trước --</option>
                 {DEPARTMENTS.map((dept) => (
                   <option key={dept} value={dept}>
                     BP: {dept}
@@ -1256,36 +1276,52 @@ export default function HomePage() {
 
         {!canOperate && (
           <div className="bg-white p-5 sm:p-6 rounded-xl border text-center space-y-3">
-            <p className="text-base sm:text-lg font-semibold text-slate-800">
-              Bạn đang ở chế độ khóa cho: {getAccessDisplayName(role, activeDepartment)}
-            </p>
-            <p className="text-sm text-slate-500">
-              Hãy chọn đúng Vai trò / Bộ phận ở thanh phía trên, hoặc bấm nút dưới để nhập mật khẩu mở khóa.
-            </p>
-            <div className="flex flex-wrap justify-center gap-2.5 pt-1">
-              <button
-                type="button"
-                onClick={() =>
-                  openPasswordModal(
-                    role,
-                    role === "department" ? activeDepartment : "",
-                    role === "department" ? activeDepartment : null
-                  )
-                }
-                className="bg-blue-600 hover:bg-blue-700 text-white font-semibold px-5 py-2.5 rounded-lg text-sm"
-              >
-                Nhập mật khẩu {getAccessDisplayName(role, activeDepartment)}
-              </button>
-              {role !== "department" && (
-                <button
-                  type="button"
-                  onClick={() => requestAccess("department", activeDepartment, activeDepartment)}
-                  className="bg-slate-100 hover:bg-slate-200 text-slate-800 font-semibold px-4 py-2.5 rounded-lg text-sm"
-                >
-                  Chuyển sang Bộ phận ({activeDepartment})
-                </button>
-              )}
-            </div>
+            {role === "department" && !activeDepartment ? (
+              <>
+                <p className="text-base sm:text-lg font-semibold text-slate-800">
+                  Vui lòng chọn Bộ phận xác nhận trước khi nhập mật khẩu
+                </p>
+                <p className="text-sm text-slate-500">
+                  Bấm chọn bộ phận của bạn để mở khung nhập mật khẩu đúng bộ phận đó:
+                </p>
+                <div className="flex flex-wrap justify-center gap-2 pt-1">
+                  {DEPARTMENTS.map((dept) => (
+                    <button
+                      key={dept}
+                      type="button"
+                      onClick={() => handleDepartmentSelect(dept)}
+                      className="bg-blue-50 hover:bg-blue-100 border border-blue-200 text-blue-900 font-semibold px-4 py-2 rounded-lg text-sm"
+                    >
+                      {dept}
+                    </button>
+                  ))}
+                </div>
+              </>
+            ) : (
+              <>
+                <p className="text-base sm:text-lg font-semibold text-slate-800">
+                  Bạn đang ở chế độ khóa cho: {getAccessDisplayName(role, activeDepartment)}
+                </p>
+                <p className="text-sm text-slate-500">
+                  Hãy kiểm tra đúng Vai trò / Bộ phận ở thanh phía trên, hoặc bấm nút dưới để nhập mật khẩu mở khóa.
+                </p>
+                <div className="flex flex-wrap justify-center gap-2.5 pt-1">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      openPasswordModal(
+                        role,
+                        role === "department" ? activeDepartment : "",
+                        role === "department" ? activeDepartment : null
+                      )
+                    }
+                    className="bg-blue-600 hover:bg-blue-700 text-white font-semibold px-5 py-2.5 rounded-lg text-sm"
+                  >
+                    Nhập mật khẩu {getAccessDisplayName(role, activeDepartment)}
+                  </button>
+                </div>
+              </>
+            )}
           </div>
         )}
 
@@ -1508,7 +1544,7 @@ export default function HomePage() {
                   type="button"
                   onClick={() => {
                     if (role === "department") {
-                      requestAccess("department", dept, dept);
+                      handleDepartmentSelect(dept);
                     } else {
                       setDepartmentFilter(dept);
                       setSelectedIds([]);
