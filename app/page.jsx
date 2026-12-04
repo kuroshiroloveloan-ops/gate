@@ -45,13 +45,12 @@ function isEligibleForRole(reg, currentRole) {
 }
 
 export default function HomePage() {
-  const [role, setRole] = useState("gatekeeper"); // gatekeeper | hr | department | admin
+  const [role, setRole] = useState("gatekeeper");
   const [registrations, setRegistrations] = useState([]);
   const [loading, setLoading] = useState(true);
   const [selectedIds, setSelectedIds] = useState([]);
   const [bulkProcessing, setBulkProcessing] = useState(false);
 
-  // Form Bước 1: Bảo vệ cổng
   const [plateNumber, setPlateNumber] = useState("");
   const [vehicleType, setVehicleType] = useState("Xe Tải");
   const [targetDepartment, setTargetDepartment] = useState("Kinh Doanh");
@@ -65,15 +64,12 @@ export default function HomePage() {
   const [handledReworkIds, setHandledReworkIds] = useState([]);
   const [submitting, setSubmitting] = useState(false);
 
-  // Bộ phận từ chối kèm lý do
   const [rejectingId, setRejectingId] = useState(null);
   const [deptRejectReason, setDeptRejectReason] = useState("");
 
-  // Nhân sự trả lại / yêu cầu Bảo vệ đăng ký lại kèm ghi chú
   const [returningId, setReturningId] = useState(null);
   const [hrReworkNote, setHrReworkNote] = useState("");
 
-  // Cấu hình Admin (WxPusher)
   const [appToken, setAppToken] = useState("");
   const [bossUid, setBossUid] = useState("");
   const [savingSettings, setSavingSettings] = useState(false);
@@ -98,7 +94,6 @@ export default function HomePage() {
     };
   }, []);
 
-  // Giữ lại các ID vẫn còn tồn tại trong danh sách
   useEffect(() => {
     const validSet = new Set(registrations.map((r) => r.id));
     setSelectedIds((prev) => prev.filter((id) => validSet.has(id)));
@@ -138,8 +133,7 @@ export default function HomePage() {
   }
 
   function handleSelectAllEligible() {
-    const ids = selectableRegistrations.map((r) => r.id);
-    setSelectedIds(ids);
+    setSelectedIds(selectableRegistrations.map((r) => r.id));
   }
 
   function handleClearSelection() {
@@ -1061,7 +1055,6 @@ export default function HomePage() {
                       </div>
                     </div>
 
-                    {/* Nút hành động theo từng vai trò */}
                     <div className="flex flex-wrap gap-2">
                       {role === "hr" && reg.status === "gate_registered" && (
                         <button
@@ -1119,3 +1112,183 @@ export default function HomePage() {
                               } else {
                                 setRejectingId(reg.id);
                                 setDeptRejectReason(reg.reject_reason || "");
+                              }
+                            }}
+                            className="bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold px-3 py-2 rounded-lg"
+                          >
+                            Từ chối
+                          </button>
+                        </>
+                      )}
+
+                      {canHrSendBackToGate && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (isReturningThis) {
+                              setReturningId(null);
+                              setHrReworkNote("");
+                            } else {
+                              setReturningId(reg.id);
+                              setHrReworkNote(
+                                reg.rework_note ||
+                                  `Yêu cầu Bảo vệ kiểm tra lại (${reg.reject_reason || "thông tin xe/lái xe"}) và đăng ký lại`
+                              );
+                            }
+                          }}
+                          className="bg-orange-600 hover:bg-orange-700 text-white text-xs font-semibold px-3 py-2 rounded-lg"
+                        >
+                          Yêu cầu Bảo vệ đăng ký lại
+                        </button>
+                      )}
+
+                      {showReworkButton && (
+                        <button
+                          type="button"
+                          onClick={() => applyVehiclePreset(reg, { isRework: true })}
+                          className="bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold px-3 py-2 rounded-lg"
+                        >
+                          Sửa &amp; đăng ký lại
+                        </button>
+                      )}
+
+                      {role === "hr" && reg.status === "dept_confirmed" && (
+                        <button
+                          onClick={() => handleNotifyBoss(reg)}
+                          className="bg-amber-600 text-white text-xs font-semibold px-3 py-2 rounded-lg"
+                        >
+                          Trình Sếp phê duyệt
+                        </button>
+                      )}
+
+                      {role === "gatekeeper" && reg.status === "boss_approved" && (
+                        <button
+                          onClick={async () => {
+                            try {
+                              await updateStep(
+                                reg,
+                                "checked_in",
+                                "Bước 6 - Bảo vệ cho xe vào",
+                                "Xác nhận xe vào cổng",
+                                "gatekeeper",
+                                "Bảo vệ cổng"
+                              );
+                            } catch (err) {
+                              alert("Lỗi cập nhật: " + err.message);
+                            }
+                          }}
+                          className="bg-emerald-600 text-white text-xs font-semibold px-3 py-2 rounded-lg"
+                        >
+                          Cho xe vào cổng
+                        </button>
+                      )}
+
+                      {role === "gatekeeper" && reg.status === "checked_in" && (
+                        <button
+                          onClick={async () => {
+                            try {
+                              await updateStep(
+                                reg,
+                                "checked_out",
+                                "Bước 6 - Bảo vệ xác nhận xe ra",
+                                "Xác nhận xe rời cổng",
+                                "gatekeeper",
+                                "Bảo vệ cổng"
+                              );
+                            } catch (err) {
+                              alert("Lỗi cập nhật: " + err.message);
+                            }
+                          }}
+                          className="bg-slate-800 text-white text-xs font-semibold px-3 py-2 rounded-lg"
+                        >
+                          Xác nhận xe ra
+                        </button>
+                      )}
+
+                      {role === "admin" && (
+                        <button
+                          onClick={() => handleDeleteRegistration(reg)}
+                          className="bg-red-600 hover:bg-red-700 text-white text-xs font-semibold px-3 py-2 rounded-lg"
+                        >
+                          Xóa phiếu
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {role === "department" && reg.status === "hr_confirmed" && isRejectingThis && (
+                    <form
+                      onSubmit={(e) => handleDepartmentReject(e, reg)}
+                      className="bg-rose-50 border border-rose-200 rounded-xl p-3 flex flex-col sm:flex-row gap-2"
+                    >
+                      <input
+                        type="text"
+                        placeholder="Nhập lý do bộ phận từ chối (bắt buộc)..."
+                        value={deptRejectReason}
+                        onChange={(e) => setDeptRejectReason(e.target.value)}
+                        className="flex-1 border border-rose-300 bg-white rounded-lg px-3 py-2 text-sm"
+                        autoFocus
+                      />
+                      <div className="flex gap-2">
+                        <button
+                          type="submit"
+                          className="bg-rose-700 hover:bg-rose-800 text-white text-xs font-semibold px-4 py-2 rounded-lg"
+                        >
+                          Xác nhận từ chối
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setRejectingId(null);
+                            setDeptRejectReason("");
+                          }}
+                          className="bg-white border text-slate-700 text-xs font-semibold px-3 py-2 rounded-lg"
+                        >
+                          Hủy
+                        </button>
+                      </div>
+                    </form>
+                  )}
+
+                  {canHrSendBackToGate && isReturningThis && (
+                    <form
+                      onSubmit={(e) => handleHrReturnToGate(e, reg)}
+                      className="bg-orange-50 border border-orange-200 rounded-xl p-3 flex flex-col sm:flex-row gap-2"
+                    >
+                      <input
+                        type="text"
+                        placeholder="Nhập yêu cầu cho Bảo vệ (VD: Kiểm tra lại biển số/tên lái xe với lái xe rồi đăng ký mới)..."
+                        value={hrReworkNote}
+                        onChange={(e) => setHrReworkNote(e.target.value)}
+                        className="flex-1 border border-orange-300 bg-white rounded-lg px-3 py-2 text-sm"
+                        autoFocus
+                      />
+                      <div className="flex gap-2">
+                        <button
+                          type="submit"
+                          className="bg-orange-700 hover:bg-orange-800 text-white text-xs font-semibold px-4 py-2 rounded-lg"
+                        >
+                          Gửi yêu cầu cho Bảo vệ
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setReturningId(null);
+                            setHrReworkNote("");
+                          }}
+                          className="bg-white border text-slate-700 text-xs font-semibold px-3 py-2 rounded-lg"
+                        >
+                          Hủy
+                        </button>
+                      </div>
+                    </form>
+                  )}
+                </div>
+              );
+            })
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
