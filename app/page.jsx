@@ -21,6 +21,7 @@ const STATUS_LABELS = {
   dept_confirmed: { text: "Chờ Nhân sự trình Sếp", color: "bg-indigo-100 text-indigo-700" },
   dept_rejected: { text: "Bộ phận TỪ CHỐI", color: "bg-rose-100 text-rose-800" },
   rework_requested: { text: "Yêu cầu Bảo vệ đăng ký lại", color: "bg-orange-100 text-orange-800" },
+  superseded: { text: "Đã gửi xe mới (bỏ qua phiếu cũ)", color: "bg-zinc-200 text-zinc-600" },
   pending_boss: { text: "Chờ Sếp phê duyệt vào cổng", color: "bg-amber-100 text-amber-800" },
   boss_approved: { text: "Sếp ĐÃ DUYỆT - Được phép vào cổng", color: "bg-emerald-100 text-emerald-800" },
   rejected: { text: "Sếp TỪ CHỐI", color: "bg-red-100 text-red-700" },
@@ -44,6 +45,7 @@ export default function HomePage() {
   const [paperFile, setPaperFile] = useState(null);
   const [resubmitFromId, setResubmitFromId] = useState(null);
   const [reworkFeedbackBanner, setReworkFeedbackBanner] = useState("");
+  const [handledReworkIds, setHandledReworkIds] = useState([]);
   const [submitting, setSubmitting] = useState(false);
 
   // Bộ phận từ chối kèm lý do
@@ -112,6 +114,7 @@ export default function HomePage() {
 
     if (options.isRework) {
       setResubmitFromId(record.id);
+      setHandledReworkIds((prev) => (prev.includes(record.id) ? prev : [...prev, record.id]));
       const reasonParts = [
         record.reject_reason ? `Lý do từ chối: ${record.reject_reason}` : "",
         record.rework_note ? `Yêu cầu sửa/đăng ký lại: ${record.rework_note}` : "",
@@ -228,12 +231,32 @@ export default function HomePage() {
         registration_id: inserted.id,
         step_name: resubmitFromId ? "Bước 1 - Đăng ký lại tại cổng" : "Bước 1 - Đăng ký tại cổng",
         action: resubmitFromId
-          ? `Đăng ký lại sau phản hồi từ phiếu #${resubmitFromId}`
+          ? `Đăng ký phiếu xe mới (${ticketCode}) thay cho phiếu #${resubmitFromId}`
           : "Tạo phiếu đăng ký xe",
         actor_name: "Bảo vệ cổng",
         actor_role: "gatekeeper",
         note: reworkFeedbackBanner || "",
       });
+
+      // Đánh dấu phiếu cũ đã được thay thế bằng phiếu mới (bỏ qua phiếu cũ)
+      if (resubmitFromId) {
+        await supabase
+          .from("vehicle_registrations")
+          .update({
+            status: "superseded",
+            updated_at: new Date().toISOString(),
+          })
+          .eq("id", resubmitFromId);
+
+        await supabase.from("approval_logs").insert({
+          registration_id: resubmitFromId,
+          step_name: "Bỏ qua phiếu cũ",
+          action: `Đã gửi xe mới (${ticketCode}) thay thế`,
+          actor_name: "Bảo vệ cổng",
+          actor_role: "gatekeeper",
+          note: "",
+        });
+      }
 
       setPlateNumber("");
       setVehicleType("Xe Tải");
@@ -644,6 +667,11 @@ export default function HomePage() {
               const isReturningThis = returningId === reg.id;
               const canHrSendBackToGate =
                 role === "hr" && ["dept_rejected", "rejected"].includes(reg.status);
+              const showReworkButton =
+                role === "gatekeeper" &&
+                ["dept_rejected", "rejected", "rework_requested"].includes(reg.status) &&
+                !handledReworkIds.includes(reg.id) &&
+                resubmitFromId !== reg.id;
 
               return (
                 <div key={reg.id} className="bg-white p-4 rounded-xl border space-y-3">
@@ -769,16 +797,15 @@ export default function HomePage() {
                         </button>
                       )}
 
-                      {role === "gatekeeper" &&
-                        ["dept_rejected", "rejected", "rework_requested"].includes(reg.status) && (
-                          <button
-                            type="button"
-                            onClick={() => applyVehiclePreset(reg, { isRework: true })}
-                            className="bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold px-3 py-2 rounded-lg"
-                          >
-                            Sửa &amp; đăng ký lại
-                          </button>
-                        )}
+                      {showReworkButton && (
+                        <button
+                          type="button"
+                          onClick={() => applyVehiclePreset(reg, { isRework: true })}
+                          className="bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold px-3 py-2 rounded-lg"
+                        >
+                          Sửa &amp; đăng ký lại
+                        </button>
+                      )}
 
                       {role === "hr" && reg.status === "dept_confirmed" && (
                         <button
