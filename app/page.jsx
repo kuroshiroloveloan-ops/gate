@@ -20,6 +20,7 @@ const STATUS_LABELS = {
   hr_confirmed: { text: "Chờ Bộ phận xác nhận", color: "bg-blue-100 text-blue-700" },
   dept_confirmed: { text: "Chờ Nhân sự trình Sếp", color: "bg-indigo-100 text-indigo-700" },
   dept_rejected: { text: "Bộ phận TỪ CHỐI", color: "bg-rose-100 text-rose-800" },
+  rework_requested: { text: "Yêu cầu Bảo vệ đăng ký lại", color: "bg-orange-100 text-orange-800" },
   pending_boss: { text: "Chờ Sếp phê duyệt vào cổng", color: "bg-amber-100 text-amber-800" },
   boss_approved: { text: "Sếp ĐÃ DUYỆT - Được phép vào cổng", color: "bg-emerald-100 text-emerald-800" },
   rejected: { text: "Sếp TỪ CHỐI", color: "bg-red-100 text-red-700" },
@@ -41,11 +42,17 @@ export default function HomePage() {
   const [companyName, setCompanyName] = useState("");
   const [purpose, setPurpose] = useState("");
   const [paperFile, setPaperFile] = useState(null);
+  const [resubmitFromId, setResubmitFromId] = useState(null);
+  const [reworkFeedbackBanner, setReworkFeedbackBanner] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
   // Bộ phận từ chối kèm lý do
   const [rejectingId, setRejectingId] = useState(null);
   const [deptRejectReason, setDeptRejectReason] = useState("");
+
+  // Nhân sự trả lại / yêu cầu Bảo vệ đăng ký lại kèm ghi chú
+  const [returningId, setReturningId] = useState(null);
+  const [hrReworkNote, setHrReworkNote] = useState("");
 
   // Cấu hình Admin (WxPusher)
   const [appToken, setAppToken] = useState("");
@@ -72,7 +79,6 @@ export default function HomePage() {
     };
   }, []);
 
-  // Danh sách xe cũ: ưu tiên xe đã từng vào cổng / đóng hàng (checked_in, checked_out); nếu chưa có thì lấy các phiếu đã đăng ký
   const savedVehicles = useMemo(() => {
     const visited = registrations.filter(
       (r) => r.status === "checked_in" || r.status === "checked_out" || Boolean(r.check_in_time)
@@ -90,7 +96,7 @@ export default function HomePage() {
     return Array.from(mapByPlate.values());
   }, [registrations]);
 
-  function applyVehiclePreset(record) {
+  function applyVehiclePreset(record, options = {}) {
     if (!record) return;
     setPlateNumber((record.plate_number || "").toUpperCase());
     if (record.vehicle_type && VEHICLE_TYPES.includes(record.vehicle_type)) {
@@ -103,6 +109,18 @@ export default function HomePage() {
     setDriverPhone(record.driver_phone || "");
     setCompanyName(record.company_name || "");
     setPurpose(record.purpose || "");
+
+    if (options.isRework) {
+      setResubmitFromId(record.id);
+      const reasonParts = [
+        record.reject_reason ? `Lý do từ chối: ${record.reject_reason}` : "",
+        record.rework_note ? `Yêu cầu sửa/đăng ký lại: ${record.rework_note}` : "",
+      ].filter(Boolean);
+      setReworkFeedbackBanner(
+        reasonParts.join(" | ") || "Vui lòng kiểm tra lại thông tin với lái xe và đăng ký lại."
+      );
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
   }
 
   function handlePlateChange(value) {
@@ -208,10 +226,13 @@ export default function HomePage() {
 
       await supabase.from("approval_logs").insert({
         registration_id: inserted.id,
-        step_name: "Bước 1 - Đăng ký tại cổng",
-        action: "Tạo phiếu đăng ký xe",
+        step_name: resubmitFromId ? "Bước 1 - Đăng ký lại tại cổng" : "Bước 1 - Đăng ký tại cổng",
+        action: resubmitFromId
+          ? `Đăng ký lại sau phản hồi từ phiếu #${resubmitFromId}`
+          : "Tạo phiếu đăng ký xe",
         actor_name: "Bảo vệ cổng",
         actor_role: "gatekeeper",
+        note: reworkFeedbackBanner || "",
       });
 
       setPlateNumber("");
@@ -222,6 +243,8 @@ export default function HomePage() {
       setCompanyName("");
       setPurpose("");
       setPaperFile(null);
+      setResubmitFromId(null);
+      setReworkFeedbackBanner("");
       fetchRegistrations();
       alert(`Đăng ký xe thành công! Mã phiếu: ${ticketCode}`);
     } catch (err) {
@@ -288,12 +311,33 @@ export default function HomePage() {
       `Bộ phận (${deptName}) từ chối tiếp nhận`,
       "department",
       deptName,
-      { reject_reason: reasonText },
+      { reject_reason: reasonText, rework_note: null },
       reasonText
     );
 
     setRejectingId(null);
     setDeptRejectReason("");
+  }
+
+  async function handleHrReturnToGate(e, reg) {
+    e.preventDefault();
+    const noteText =
+      hrReworkNote.trim() ||
+      "Yêu cầu Bảo vệ xác nhận lại thông tin với lái xe và đăng ký lại";
+
+    await updateStep(
+      reg,
+      "rework_requested",
+      "Nhân sự trả lại Bảo vệ",
+      "Yêu cầu Bảo vệ xác nhận lại với lái xe & đăng ký lại",
+      "hr",
+      "Nhân sự",
+      { rework_note: noteText },
+      noteText
+    );
+
+    setReturningId(null);
+    setHrReworkNote("");
   }
 
   async function handleDeleteRegistration(reg) {
@@ -356,6 +400,7 @@ export default function HomePage() {
       "Mục đích": r.purpose,
       "Trạng thái": STATUS_LABELS[r.status]?.text || r.status,
       "Lý do từ chối": r.reject_reason || "",
+      "Yêu cầu đăng ký lại": r.rework_note || "",
       "Giờ vào cổng": r.check_in_time ? new Date(r.check_in_time).toLocaleString("vi-VN") : "",
       "Giờ ra cổng": r.check_out_time ? new Date(r.check_out_time).toLocaleString("vi-VN") : "",
       "Link ảnh tờ khai": r.paper_form_url || "",
@@ -383,6 +428,8 @@ export default function HomePage() {
                 setRole(e.target.value);
                 setRejectingId(null);
                 setDeptRejectReason("");
+                setReturningId(null);
+                setHrReworkNote("");
               }}
               className="border rounded-lg px-3 py-2 text-sm font-medium bg-white"
             >
@@ -404,7 +451,9 @@ export default function HomePage() {
         {role === "gatekeeper" && (
           <form onSubmit={handleCreateRegistration} className="bg-white p-4 rounded-xl border space-y-3">
             <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
-              <h2 className="font-semibold text-slate-800">Bước 1: Đăng ký xe tại cổng</h2>
+              <h2 className="font-semibold text-slate-800">
+                {resubmitFromId ? "Bước 1: Đăng ký lại xe (sau phản hồi)" : "Bước 1: Đăng ký xe tại cổng"}
+              </h2>
 
               {savedVehicles.length > 0 && (
                 <select
@@ -425,6 +474,24 @@ export default function HomePage() {
                 </select>
               )}
             </div>
+
+            {reworkFeedbackBanner && (
+              <div className="bg-orange-50 border border-orange-300 text-orange-900 rounded-xl p-3 text-xs flex items-start justify-between gap-2">
+                <div>
+                  <b>Nội dung yêu cầu sửa / đăng ký lại:</b> {reworkFeedbackBanner}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setResubmitFromId(null);
+                    setReworkFeedbackBanner("");
+                  }}
+                  className="text-orange-700 underline shrink-0"
+                >
+                  Bỏ ghi chú
+                </button>
+              </div>
+            )}
 
             <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
               <input
@@ -518,7 +585,7 @@ export default function HomePage() {
                 disabled={submitting}
                 className="bg-blue-600 hover:bg-blue-700 text-white font-semibold px-5 py-2 rounded-lg text-sm"
               >
-                {submitting ? "Đang gửi..." : "Gửi đăng ký"}
+                {submitting ? "Đang gửi..." : resubmitFromId ? "Gửi đăng ký lại" : "Gửi đăng ký"}
               </button>
             </div>
           </form>
@@ -574,6 +641,9 @@ export default function HomePage() {
             registrations.map((reg) => {
               const badge = STATUS_LABELS[reg.status] || { text: reg.status, color: "bg-slate-100 text-slate-700" };
               const isRejectingThis = rejectingId === reg.id;
+              const isReturningThis = returningId === reg.id;
+              const canHrSendBackToGate =
+                role === "hr" && ["dept_rejected", "rejected"].includes(reg.status);
 
               return (
                 <div key={reg.id} className="bg-white p-4 rounded-xl border space-y-3">
@@ -607,6 +677,11 @@ export default function HomePage() {
                       {reg.reject_reason && (
                         <p className="text-red-600 font-medium">
                           <b>Lý do từ chối:</b> {reg.reject_reason}
+                        </p>
+                      )}
+                      {reg.rework_note && (
+                        <p className="text-orange-700 font-medium">
+                          <b>Yêu cầu đăng ký lại:</b> {reg.rework_note}
                         </p>
                       )}
                       {reg.paper_form_url && (
@@ -647,7 +722,7 @@ export default function HomePage() {
                                 "Bộ phận đồng ý tiếp nhận",
                                 "department",
                                 reg.target_department || "Bộ phận",
-                                { reject_reason: null }
+                                { reject_reason: null, rework_note: null }
                               );
                             }}
                             className="bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold px-3 py-2 rounded-lg"
@@ -672,6 +747,38 @@ export default function HomePage() {
                           </button>
                         </>
                       )}
+
+                      {canHrSendBackToGate && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (isReturningThis) {
+                              setReturningId(null);
+                              setHrReworkNote("");
+                            } else {
+                              setReturningId(reg.id);
+                              setHrReworkNote(
+                                reg.rework_note ||
+                                  `Yêu cầu Bảo vệ kiểm tra lại (${reg.reject_reason || "thông tin xe/lái xe"}) và đăng ký lại`
+                              );
+                            }
+                          }}
+                          className="bg-orange-600 hover:bg-orange-700 text-white text-xs font-semibold px-3 py-2 rounded-lg"
+                        >
+                          Yêu cầu Bảo vệ đăng ký lại
+                        </button>
+                      )}
+
+                      {role === "gatekeeper" &&
+                        ["dept_rejected", "rejected", "rework_requested"].includes(reg.status) && (
+                          <button
+                            type="button"
+                            onClick={() => applyVehiclePreset(reg, { isRework: true })}
+                            className="bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold px-3 py-2 rounded-lg"
+                          >
+                            Sửa &amp; đăng ký lại
+                          </button>
+                        )}
 
                       {role === "hr" && reg.status === "dept_confirmed" && (
                         <button
@@ -741,6 +848,41 @@ export default function HomePage() {
                           onClick={() => {
                             setRejectingId(null);
                             setDeptRejectReason("");
+                          }}
+                          className="bg-white border text-slate-700 text-xs font-semibold px-3 py-2 rounded-lg"
+                        >
+                          Hủy
+                        </button>
+                      </div>
+                    </form>
+                  )}
+
+                  {/* Form Nhân sự phản hồi / yêu cầu Bảo vệ xác nhận lại với lái xe & đăng ký lại */}
+                  {canHrSendBackToGate && isReturningThis && (
+                    <form
+                      onSubmit={(e) => handleHrReturnToGate(e, reg)}
+                      className="bg-orange-50 border border-orange-200 rounded-xl p-3 flex flex-col sm:flex-row gap-2"
+                    >
+                      <input
+                        type="text"
+                        placeholder="Nhập yêu cầu cho Bảo vệ (VD: Kiểm tra lại biển số/tên lái xe với lái xe rồi đăng ký mới)..."
+                        value={hrReworkNote}
+                        onChange={(e) => setHrReworkNote(e.target.value)}
+                        className="flex-1 border border-orange-300 bg-white rounded-lg px-3 py-2 text-sm"
+                        autoFocus
+                      />
+                      <div className="flex gap-2">
+                        <button
+                          type="submit"
+                          className="bg-orange-700 hover:bg-orange-800 text-white text-xs font-semibold px-4 py-2 rounded-lg"
+                        >
+                          Gửi yêu cầu cho Bảo vệ
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setReturningId(null);
+                            setHrReworkNote("");
                           }}
                           className="bg-white border text-slate-700 text-xs font-semibold px-3 py-2 rounded-lg"
                         >
