@@ -58,6 +58,7 @@ export async function POST(req) {
         <h3 style="margin: 0 0 10px 0; color: #0f172a;">【入厂车辆审批 / Phê duyệt xe vào cổng】</h3>
         <div style="background: #f8fafc; padding: 12px; border-radius: 8px; border: 1px solid #e2e8f0; margin-bottom: 16px;">
           <div><b>车牌 / Biển số:</b> ${reg.plate_number}</div>
+          <div><b>车型 / Loại xe:</b> ${reg.vehicle_type || "-"}</div>
           <div><b>承运单位 / Đơn vị:</b> ${reg.company_name}</div>
           <div><b>司机 / Tài xế:</b> ${reg.driver_name} (${reg.driver_phone})</div>
           <div><b>事由 / Mục đích:</b> ${reg.purpose}</div>
