@@ -1,8 +1,9 @@
 "use client";
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import * as XLSX from "xlsx";
+import imageCompression from "browser-image-compression";
 import { supabase } from "../lib/supabase";
+import { Icon } from "../lib/icons";
 
 const VEHICLE_TYPES = ["Xe Tải", "Container", "Xe Con"];
 
@@ -15,54 +16,101 @@ const DEPARTMENTS = [
   "Khách Của Sếp",
 ];
 
-const ROLE_PASSWORDS = {
-  gatekeeper: "Baove",
-  hr: "Nhansu",
-  admin: "Tranthienyuu123@",
-};
-
-const DEPARTMENT_PASSWORDS = {
-  "Kinh Doanh": "Kinhdoanh",
-  "Thu Mua": "Thumua",
-  "Công Trình": "Congtrinh",
-  "Sản Xuất": "Sanxuat",
-  "QA/QC": "Qaqc",
-  "Khách Của Sếp": "Khachcuasep",
-};
-
 const ROLE_LABELS = {
   gatekeeper: "Bảo vệ cổng",
   hr: "Nhân sự",
   department: "Bộ phận tiếp nhận",
-  admin: "Admin",
+  admin: "Quản trị viên (Admin)",
 };
 
 const STATUS_LABELS = {
-  gate_registered: { text: "Chờ Nhân sự xác nhận", color: "bg-slate-100 text-slate-700" },
-  hr_confirmed: { text: "Chờ Bộ phận xác nhận", color: "bg-blue-100 text-blue-700" },
-  dept_confirmed: { text: "Chờ Nhân sự trình Sếp", color: "bg-indigo-100 text-indigo-700" },
-  dept_rejected: { text: "Bộ phận TỪ CHỐI", color: "bg-rose-100 text-rose-800" },
-  rework_requested: { text: "Yêu cầu Bảo vệ đăng ký lại", color: "bg-orange-100 text-orange-800" },
-  superseded: { text: "Đã gửi xe mới (bỏ qua phiếu cũ)", color: "bg-zinc-200 text-zinc-600" },
-  pending_boss: { text: "Chờ Sếp phê duyệt vào cổng", color: "bg-amber-100 text-amber-800" },
-  boss_approved: { text: "Sếp ĐÃ DUYỆT - Được phép vào cổng", color: "bg-emerald-100 text-emerald-800" },
-  rejected: { text: "Sếp TỪ CHỐI", color: "bg-red-100 text-red-700" },
-  checked_in: { text: "Đang ở trong công ty", color: "bg-cyan-100 text-cyan-800" },
-  checked_out: { text: "Đã rời khỏi công ty", color: "bg-gray-200 text-gray-700" },
+  gate_registered: {
+    text: "Chờ Nhân sự xác nhận",
+    color: "bg-slate-100 text-slate-800 border-slate-300",
+    dot: "bg-slate-500",
+    step: 1,
+  },
+  hr_confirmed: {
+    text: "Chờ Bộ phận xác nhận",
+    color: "bg-sky-50 text-sky-900 border-sky-200",
+    dot: "bg-sky-600",
+    step: 2,
+  },
+  dept_confirmed: {
+    text: "Chờ Nhân sự trình Sếp",
+    color: "bg-indigo-50 text-indigo-900 border-indigo-200",
+    dot: "bg-indigo-600",
+    step: 3,
+  },
+  dept_rejected: {
+    text: "Bộ phận từ chối",
+    color: "bg-rose-50 text-rose-900 border-rose-200",
+    dot: "bg-rose-600",
+    step: 3,
+    isRejected: true,
+  },
+  rework_requested: {
+    text: "Yêu cầu Bảo vệ đăng ký lại",
+    color: "bg-amber-50 text-amber-900 border-amber-300",
+    dot: "bg-amber-600",
+    step: 1,
+    isRework: true,
+  },
+  superseded: {
+    text: "Đã thay bằng phiếu mới",
+    color: "bg-slate-100 text-slate-500 border-slate-200",
+    dot: "bg-slate-400",
+    step: 0,
+  },
+  pending_boss: {
+    text: "Chờ Sếp phê duyệt",
+    color: "bg-amber-50 text-amber-900 border-amber-300",
+    dot: "bg-amber-500",
+    step: 4,
+  },
+  boss_approved: {
+    text: "Sếp ĐÃ DUYỆT — Cho phép vào",
+    color: "bg-emerald-50 text-emerald-900 border-emerald-300",
+    dot: "bg-emerald-600",
+    step: 5,
+  },
+  rejected: {
+    text: "Sếp TỪ CHỐI",
+    color: "bg-rose-50 text-rose-900 border-rose-300",
+    dot: "bg-rose-600",
+    step: 5,
+    isRejected: true,
+  },
+  checked_in: {
+    text: "Đang ở trong nhà máy",
+    color: "bg-teal-50 text-teal-900 border-teal-300",
+    dot: "bg-teal-600",
+    step: 6,
+  },
+  checked_out: {
+    text: "Đã rời khỏi nhà máy",
+    color: "bg-slate-100 text-slate-700 border-slate-200",
+    dot: "bg-slate-500",
+    step: 7,
+  },
 };
+
+const WORKFLOW_STEPS = [
+  { num: 1, label: "Cổng ĐK" },
+  { num: 2, label: "Nhân sự" },
+  { num: 3, label: "Bộ phận" },
+  { num: 4, label: "Trình Sếp" },
+  { num: 5, label: "Sếp duyệt" },
+  { num: 6, label: "Ra / Vào" },
+];
+
+const OVERSTAY_HOURS = 4;
 
 function getAccessKey(targetRole, deptName = "") {
   if (targetRole === "department") {
     return deptName ? `dept:${deptName}` : "";
   }
   return `role:${targetRole}`;
-}
-
-function getExpectedPassword(targetRole, deptName = "") {
-  if (targetRole === "department") {
-    return DEPARTMENT_PASSWORDS[deptName] || "";
-  }
-  return ROLE_PASSWORDS[targetRole] || "";
 }
 
 function getAccessDisplayName(targetRole, deptName = "") {
@@ -93,6 +141,36 @@ function isNewItem(reg, nowMs) {
   if (!timeStr || !nowMs) return false;
   const diffMs = nowMs - new Date(timeStr).getTime();
   return diffMs >= 0 && diffMs <= 5 * 60 * 1000;
+}
+
+function getLocalDateString(dateObj = new Date()) {
+  const year = dateObj.getFullYear();
+  const month = String(dateObj.getMonth() + 1).padStart(2, "0");
+  const day = String(dateObj.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+function formatFileSize(bytes) {
+  if (!bytes) return "0 KB";
+  if (bytes >= 1024 * 1024) {
+    return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+  }
+  return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+}
+
+function formatStayDuration(checkInIso, nowMs) {
+  if (!checkInIso || !nowMs) return null;
+  const diffMs = nowMs - new Date(checkInIso).getTime();
+  if (diffMs < 0) return null;
+  const totalMinutes = Math.floor(diffMs / 60000);
+  const hours = Math.floor(totalMinutes / 60);
+  const minutes = totalMinutes % 60;
+  return {
+    hours,
+    minutes,
+    isOverstay: hours >= OVERSTAY_HOURS,
+    text: hours > 0 ? `${hours}h${minutes > 0 ? ` ${minutes}p` : ""}` : `${minutes} phút`,
+  };
 }
 
 function playAlertBeep() {
@@ -134,24 +212,72 @@ async function triggerPushAlert({ title, body, roleKey = null, departmentName = 
   }
 }
 
+function WorkflowStepper({ status }) {
+  const meta = STATUS_LABELS[status] || { step: 1 };
+  if (status === "superseded") return null;
+
+  return (
+    <div className="grid grid-cols-6 gap-1 pt-1" aria-label="Tiến trình phê duyệt 6 bước">
+      {WORKFLOW_STEPS.map((item) => {
+        const isDone = meta.step > item.num || status === "checked_out";
+        const isCurrent = meta.step === item.num && status !== "checked_out";
+        let barColor = "bg-slate-200";
+        let textColor = "text-slate-400";
+
+        if (isDone) {
+          barColor = "bg-emerald-500";
+          textColor = "text-emerald-700 font-medium";
+        } else if (isCurrent) {
+          if (meta.isRejected) {
+            barColor = "bg-rose-500";
+            textColor = "text-rose-700 font-semibold";
+          } else if (meta.isRework) {
+            barColor = "bg-amber-500";
+            textColor = "text-amber-700 font-semibold";
+          } else {
+            barColor = "bg-blue-600";
+            textColor = "text-blue-700 font-semibold";
+          }
+        }
+
+        return (
+          <div key={item.num} className="space-y-1">
+            <div className={`h-1.5 rounded-full transition-colors ${barColor}`} />
+            <p className={`text-[11px] leading-tight truncate ${textColor}`}>
+              {item.num}. {item.label}
+            </p>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 export default function HomePage() {
   const [mounted, setMounted] = useState(false);
   const [nowMs, setNowMs] = useState(0);
   const [role, setRole] = useState("gatekeeper");
   const [activeDepartment, setActiveDepartment] = useState("");
   const [departmentFilter, setDepartmentFilter] = useState("ALL");
+  const [statusTab, setStatusTab] = useState("ALL");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [dateFilter, setDateFilter] = useState("");
 
   const [unlockedKeys, setUnlockedKeys] = useState([]);
+  const [adminSessionPass, setAdminSessionPass] = useState("");
   const [storageReady, setStorageReady] = useState(false);
 
   const [authModal, setAuthModal] = useState(null);
   const [passwordInput, setPasswordInput] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+  const [verifyingAuth, setVerifyingAuth] = useState(false);
   const [passwordError, setPasswordError] = useState("");
 
   const [registrations, setRegistrations] = useState([]);
   const [loading, setLoading] = useState(true);
   const [selectedIds, setSelectedIds] = useState([]);
   const [bulkProcessing, setBulkProcessing] = useState(false);
+  const [exportingExcel, setExportingExcel] = useState(false);
 
   const [soundEnabled, setSoundEnabled] = useState(true);
   const [alertBanner, setAlertBanner] = useState("");
@@ -159,6 +285,7 @@ export default function HomePage() {
   const [subscribingPush, setSubscribingPush] = useState(false);
   const prevSnapshotsRef = useRef(null);
 
+  // Registration Form States
   const [plateNumber, setPlateNumber] = useState("");
   const [vehicleType, setVehicleType] = useState("Xe Tải");
   const [targetDepartment, setTargetDepartment] = useState("Kinh Doanh");
@@ -167,35 +294,54 @@ export default function HomePage() {
   const [companyName, setCompanyName] = useState("");
   const [purpose, setPurpose] = useState("");
   const [paperFile, setPaperFile] = useState(null);
+  const [paperPreviewUrl, setPaperPreviewUrl] = useState("");
+  const [compressionInfo, setCompressionInfo] = useState("");
+  const [compressingImage, setCompressingImage] = useState(false);
   const [resubmitFromId, setResubmitFromId] = useState(null);
   const [reworkFeedbackBanner, setReworkFeedbackBanner] = useState("");
   const [handledReworkIds, setHandledReworkIds] = useState([]);
   const [submitting, setSubmitting] = useState(false);
+  const fileInputRef = useRef(null);
 
+  // Inline Reject / Rework States
   const [rejectingId, setRejectingId] = useState(null);
   const [deptRejectReason, setDeptRejectReason] = useState("");
-
   const [returningId, setReturningId] = useState(null);
   const [hrReworkNote, setHrReworkNote] = useState("");
 
+  // Modals: Image Lightbox & Approval History Logs
+  const [lightboxReg, setLightboxReg] = useState(null);
+  const [historyModalReg, setHistoryModalReg] = useState(null);
+  const [historyLogs, setHistoryLogs] = useState([]);
+  const [loadingHistory, setLoadingHistory] = useState(false);
+
+  // Admin Settings States
   const [appToken, setAppToken] = useState("");
   const [bossUid, setBossUid] = useState("");
+  const [passwordConfig, setPasswordConfig] = useState(null);
+  const [showAdminPasswordsSection, setShowAdminPasswordsSection] = useState(false);
   const [savingSettings, setSavingSettings] = useState(false);
 
   useEffect(() => {
     setMounted(true);
     setNowMs(Date.now());
+    const timer = setInterval(() => setNowMs(Date.now()), 60000);
     try {
       const saved = window.sessionStorage.getItem("gate_unlocked_access_keys");
       const parsed = saved ? JSON.parse(saved) : [];
       if (Array.isArray(parsed)) {
         setUnlockedKeys(parsed);
       }
+      const savedAdminPass = window.sessionStorage.getItem("gate_admin_session_pass") || "";
+      if (savedAdminPass) {
+        setAdminSessionPass(savedAdminPass);
+      }
     } catch {
       // Bỏ qua nếu trình duyệt chặn storage
     } finally {
       setStorageReady(true);
     }
+    return () => clearInterval(timer);
   }, []);
 
   useEffect(() => {
@@ -209,7 +355,6 @@ export default function HomePage() {
 
   useEffect(() => {
     fetchRegistrations();
-    fetchSettings();
 
     const channel = supabase
       .channel("vehicle_registrations_realtime")
@@ -227,6 +372,14 @@ export default function HomePage() {
     };
   }, []);
 
+  useEffect(() => {
+    return () => {
+      if (paperPreviewUrl) {
+        URL.revokeObjectURL(paperPreviewUrl);
+      }
+    };
+  }, [paperPreviewUrl]);
+
   const currentAccessKey = useMemo(
     () => getAccessKey(role, activeDepartment),
     [role, activeDepartment]
@@ -237,10 +390,143 @@ export default function HomePage() {
     return unlockedKeys.includes(currentAccessKey);
   }, [currentAccessKey, unlockedKeys]);
 
+  const canOperate = mounted && storageReady && isCurrentUnlocked;
+
+  useEffect(() => {
+    if (canOperate && role === "admin" && adminSessionPass) {
+      fetchAdminSettings(adminSessionPass);
+    }
+  }, [canOperate, role, adminSessionPass]);
+
   const pendingNotifications = useMemo(
     () => registrations.filter((r) => isEligibleForRole(r, role, activeDepartment)),
     [registrations, role, activeDepartment]
   );
+
+  const dashboardStats = useMemo(() => {
+    const todayStr = getLocalDateString(new Date());
+    let waitingPipeline = 0;
+    let insideFactory = 0;
+    let overstayCount = 0;
+    let completedToday = 0;
+
+    for (const r of registrations) {
+      if (["gate_registered", "hr_confirmed", "dept_confirmed", "pending_boss"].includes(r.status)) {
+        waitingPipeline += 1;
+      }
+      if (r.status === "checked_in") {
+        insideFactory += 1;
+        const stay = formatStayDuration(r.check_in_time, nowMs);
+        if (stay?.isOverstay) overstayCount += 1;
+      }
+      if (r.status === "checked_out") {
+        const refDate = r.check_out_time || r.updated_at || r.created_at;
+        if (refDate && getLocalDateString(new Date(refDate)) === todayStr) {
+          completedToday += 1;
+        }
+      }
+    }
+
+    return {
+      myQueue: pendingNotifications.length,
+      waitingPipeline,
+      insideFactory,
+      overstayCount,
+      completedToday,
+    };
+  }, [registrations, pendingNotifications.length, nowMs]);
+
+  async function fetchAdminSettings(passToUse) {
+    try {
+      const res = await fetch("/api/admin-settings", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "get", adminPassword: passToUse }),
+      });
+      const json = await res.json();
+      if (res.ok && json.ok) {
+        setAppToken(json.appToken || "");
+        setBossUid(json.bossUid || "");
+        if (json.passwords) {
+          setPasswordConfig(json.passwords);
+        }
+      }
+    } catch {
+      // Không chặn giao diện nếu tải cấu hình chậm
+    }
+  }
+
+  async function openHistoryModal(reg) {
+    setHistoryModalReg(reg);
+    setHistoryLogs([]);
+    setLoadingHistory(true);
+    try {
+      const { data } = await supabase
+        .from("approval_logs")
+        .select("*")
+        .eq("registration_id", reg.id)
+        .order("created_at", { ascending: true });
+      setHistoryLogs(data || []);
+    } finally {
+      setLoadingHistory(false);
+    }
+  }
+
+  async function handleFileSelect(e) {
+    const rawFile = e.target.files?.[0] || null;
+    if (paperPreviewUrl) {
+      URL.revokeObjectURL(paperPreviewUrl);
+      setPaperPreviewUrl("");
+    }
+    setCompressionInfo("");
+
+    if (!rawFile) {
+      setPaperFile(null);
+      return;
+    }
+
+    setPaperPreviewUrl(URL.createObjectURL(rawFile));
+
+    // Tự động nén nếu ảnh lớn hơn 350 KB
+    if (rawFile.size > 350 * 1024) {
+      setCompressingImage(true);
+      try {
+        const compressedBlob = await imageCompression(rawFile, {
+          maxSizeMB: 0.42,
+          maxWidthOrHeight: 1600,
+          useWebWorker: true,
+        });
+        const compressedFile = new File([compressedBlob], rawFile.name, {
+          type: compressedBlob.type || rawFile.type,
+          lastModified: Date.now(),
+        });
+        setPaperFile(compressedFile);
+        setCompressionInfo(
+          `Đã nén tối ưu: ${formatFileSize(rawFile.size)} → ${formatFileSize(compressedFile.size)}`
+        );
+      } catch {
+        setPaperFile(rawFile);
+        setCompressionInfo(`Dung lượng ảnh: ${formatFileSize(rawFile.size)}`);
+      } finally {
+        setCompressingImage(false);
+      }
+    } else {
+      setPaperFile(rawFile);
+      setCompressionInfo(`Dung lượng ảnh: ${formatFileSize(rawFile.size)}`);
+    }
+  }
+
+  function clearSelectedPaperFile() {
+    if (paperPreviewUrl) {
+      URL.revokeObjectURL(paperPreviewUrl);
+    }
+    setPaperFile(null);
+    setPaperPreviewUrl("");
+    setCompressionInfo("");
+    if (fileInputRef.current) {
+      fileInputRef.current.value = "";
+    }
+  }
 
   async function handleEnableWebPush() {
     if (typeof window === "undefined") return;
@@ -317,6 +603,7 @@ export default function HomePage() {
       filterAfterAuth,
     });
     setPasswordInput("");
+    setShowPassword(false);
     setPasswordError("");
   }
 
@@ -356,36 +643,79 @@ export default function HomePage() {
     }
   }
 
-  function handlePasswordSubmit(e) {
+  async function handlePasswordSubmit(e) {
     e.preventDefault();
     if (!authModal) return;
 
-    const expected = getExpectedPassword(authModal.nextRole, authModal.nextDept);
-    if (passwordInput.trim() !== expected) {
-      setPasswordError(
-        `Sai mật khẩu cho ${getAccessDisplayName(authModal.nextRole, authModal.nextDept)}. Vui lòng thử lại.`
-      );
+    const cleanPassword = passwordInput.trim();
+    if (!cleanPassword) {
+      setPasswordError("Vui lòng nhập mật khẩu.");
       return;
     }
 
-    const key = getAccessKey(authModal.nextRole, authModal.nextDept);
-    setUnlockedKeys((prev) => (prev.includes(key) ? prev : [...prev, key]));
-    setRole(authModal.nextRole);
-    if (authModal.nextRole === "department" && authModal.nextDept) {
-      setActiveDepartment(authModal.nextDept);
-    }
-    if (authModal.filterAfterAuth !== null && authModal.filterAfterAuth !== undefined) {
-      setDepartmentFilter(authModal.filterAfterAuth);
-    }
-    resetInteractionStates();
-    setAuthModal(null);
-    setPasswordInput("");
+    setVerifyingAuth(true);
     setPasswordError("");
+    try {
+      const res = await fetch("/api/verify-access", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          role: authModal.nextRole,
+          department: authModal.nextDept,
+          password: cleanPassword,
+        }),
+      });
+      const json = await res.json();
+
+      if (!res.ok || !json.ok) {
+        setPasswordError(
+          `Sai mật khẩu cho ${getAccessDisplayName(authModal.nextRole, authModal.nextDept)}. Vui lòng thử lại.`
+        );
+        return;
+      }
+
+      const key = getAccessKey(authModal.nextRole, authModal.nextDept);
+      setUnlockedKeys((prev) => (prev.includes(key) ? prev : [...prev, key]));
+      setRole(authModal.nextRole);
+
+      if (authModal.nextRole === "admin") {
+        setAdminSessionPass(cleanPassword);
+        try {
+          window.sessionStorage.setItem("gate_admin_session_pass", cleanPassword);
+        } catch {
+          // ignore
+        }
+      }
+
+      if (authModal.nextRole === "department" && authModal.nextDept) {
+        setActiveDepartment(authModal.nextDept);
+      }
+      if (authModal.filterAfterAuth !== null && authModal.filterAfterAuth !== undefined) {
+        setDepartmentFilter(authModal.filterAfterAuth);
+      }
+
+      resetInteractionStates();
+      setAuthModal(null);
+      setPasswordInput("");
+      setPasswordError("");
+    } catch {
+      setPasswordError("Không thể kết nối máy chủ xác thực. Vui lòng thử lại.");
+    } finally {
+      setVerifyingAuth(false);
+    }
   }
 
   function handleLockCurrentAccess() {
     if (!currentAccessKey) return;
     setUnlockedKeys((prev) => prev.filter((k) => k !== currentAccessKey));
+    if (role === "admin") {
+      setAdminSessionPass("");
+      try {
+        window.sessionStorage.removeItem("gate_admin_session_pass");
+      } catch {
+        // ignore
+      }
+    }
     resetInteractionStates();
   }
 
@@ -404,11 +734,67 @@ export default function HomePage() {
   }, [registrations]);
 
   const filteredRegistrations = useMemo(() => {
-    if (departmentFilter === "ALL") return registrations;
-    return registrations.filter(
-      (r) => (r.target_department || "").trim() === departmentFilter
-    );
-  }, [registrations, departmentFilter]);
+    const q = searchQuery.trim().toLowerCase();
+    const todayStr = getLocalDateString(new Date());
+
+    return registrations.filter((r) => {
+      if (departmentFilter !== "ALL" && (r.target_department || "").trim() !== departmentFilter) {
+        return false;
+      }
+
+      if (statusTab === "MY_QUEUE" && !isEligibleForRole(r, role, activeDepartment)) {
+        return false;
+      } else if (statusTab === "INSIDE" && r.status !== "checked_in") {
+        return false;
+      } else if (
+        statusTab === "PENDING" &&
+        !["gate_registered", "hr_confirmed", "dept_confirmed", "pending_boss"].includes(r.status)
+      ) {
+        return false;
+      } else if (
+        statusTab === "REJECTED" &&
+        !["dept_rejected", "rejected", "rework_requested"].includes(r.status)
+      ) {
+        return false;
+      } else if (statusTab === "TODAY") {
+        const createdDate = r.created_at ? getLocalDateString(new Date(r.created_at)) : "";
+        const checkInDate = r.check_in_time ? getLocalDateString(new Date(r.check_in_time)) : "";
+        const checkOutDate = r.check_out_time ? getLocalDateString(new Date(r.check_out_time)) : "";
+        if (createdDate !== todayStr && checkInDate !== todayStr && checkOutDate !== todayStr) {
+          return false;
+        }
+      }
+
+      if (dateFilter) {
+        const createdDate = r.created_at ? getLocalDateString(new Date(r.created_at)) : "";
+        const checkInDate = r.check_in_time ? getLocalDateString(new Date(r.check_in_time)) : "";
+        if (createdDate !== dateFilter && checkInDate !== dateFilter) {
+          return false;
+        }
+      }
+
+      if (q) {
+        const haystack = [
+          r.plate_number,
+          r.ticket_code,
+          r.company_name,
+          r.driver_name,
+          r.driver_phone,
+          r.purpose,
+          r.target_department,
+        ]
+          .filter(Boolean)
+          .join(" ")
+          .toLowerCase();
+
+        if (!haystack.includes(q)) {
+          return false;
+        }
+      }
+
+      return true;
+    });
+  }, [registrations, departmentFilter, statusTab, role, activeDepartment, dateFilter, searchQuery]);
 
   useEffect(() => {
     const validSet = new Set(filteredRegistrations.map((r) => r.id));
@@ -543,23 +929,40 @@ export default function HomePage() {
     setLoading(false);
   }
 
-  async function fetchSettings() {
-    const { data } = await supabase.from("app_settings").select("*");
-    if (data) {
-      setAppToken(data.find((s) => s.key === "WXPUSHER_APP_TOKEN")?.value || "");
-      setBossUid(data.find((s) => s.key === "WXPUSHER_BOSS_UID")?.value || "");
-    }
-  }
-
   async function handleSaveSettings(e) {
     e.preventDefault();
+    if (!adminSessionPass) {
+      alert("Phiên Admin đã hết hạn. Vui lòng khóa và nhập lại mật khẩu Admin.");
+      return;
+    }
     setSavingSettings(true);
     try {
-      await supabase.from("app_settings").upsert([
-        { key: "WXPUSHER_APP_TOKEN", value: appToken.trim() },
-        { key: "WXPUSHER_BOSS_UID", value: bossUid.trim() },
-      ]);
-      alert("Đã lưu cấu hình WxPusher thành công!");
+      const res = await fetch("/api/admin-settings", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "save",
+          adminPassword: adminSessionPass,
+          appToken,
+          bossUid,
+          passwords: passwordConfig,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.ok) {
+        throw new Error(json.error || "Không thể lưu cấu hình.");
+      }
+
+      if (passwordConfig?.roles?.admin && passwordConfig.roles.admin !== adminSessionPass) {
+        setAdminSessionPass(passwordConfig.roles.admin);
+        try {
+          window.sessionStorage.setItem("gate_admin_session_pass", passwordConfig.roles.admin);
+        } catch {
+          // ignore
+        }
+      }
+
+      alert("Đã lưu cấu hình hệ thống thành công!");
     } catch (err) {
       alert("Lỗi lưu cấu hình: " + err.message);
     } finally {
@@ -578,7 +981,7 @@ export default function HomePage() {
     try {
       let paperFormUrl = null;
       if (paperFile) {
-        const ext = paperFile.name.split(".").pop();
+        const ext = (paperFile.name.split(".").pop() || "jpg").toLowerCase();
         const fileName = `${Date.now()}_${Math.random().toString(36).slice(2)}.${ext}`;
         const { error: uploadErr } = await supabase.storage
           .from("paper-forms")
@@ -592,7 +995,9 @@ export default function HomePage() {
       }
 
       const approvalToken = Math.random().toString(36).slice(2) + Date.now().toString(36);
-      const ticketCode = `XE-${new Date().toISOString().slice(2, 10).replace(/-/g, "")}-${Math.floor(1000 + Math.random() * 9000)}`;
+      const ticketCode = `XE-${new Date().toISOString().slice(2, 10).replace(/-/g, "")}-${Math.floor(
+        1000 + Math.random() * 9000
+      )}`;
       const cleanPlate = plateNumber.trim().toUpperCase();
       const cleanCompany = companyName.trim();
 
@@ -659,7 +1064,7 @@ export default function HomePage() {
       setDriverPhone("");
       setCompanyName("");
       setPurpose("");
-      setPaperFile(null);
+      clearSelectedPaperFile();
       setResubmitFromId(null);
       setReworkFeedbackBanner("");
       fetchRegistrations();
@@ -851,7 +1256,7 @@ export default function HomePage() {
     try {
       await notifyBossForReg(reg);
       await fetchRegistrations();
-      alert("Đã gửi thông báo WeChat / WxPusher (3 nút duyệt) cho Sếp!");
+      alert("Đã gửi thông báo WeChat / WxPusher (kèm nút duyệt 1 chạm) tới Sếp!");
     } catch (err) {
       await fetchRegistrations();
       alert("Lỗi kết nối: " + err.message);
@@ -971,7 +1376,7 @@ export default function HomePage() {
       if (bulkType === "gate_check_out") {
         const targets = selectedRecords.filter((r) => r.status === "checked_in");
         if (targets.length === 0) {
-          alert("Không có xe nào được chọn đang ở trạng thái 'Đang ở trong công ty'.");
+          alert("Không có xe nào được chọn đang ở trạng thái 'Đang ở trong nhà máy'.");
           return;
         }
         for (const reg of targets) {
@@ -1019,71 +1424,108 @@ export default function HomePage() {
     }
   }
 
-  function handleExportExcel() {
-    const rows = filteredRegistrations.map((r, idx) => ({
-      STT: idx + 1,
-      "Mã phiếu": r.ticket_code || "",
-      "Biển số xe": r.plate_number,
-      "Loại xe": r.vehicle_type,
-      "Bộ phận cần gặp": r.target_department || "",
-      "Công ty / Đơn vị": r.company_name,
-      "Tên tài xế": r.driver_name,
-      "SĐT tài xế": r.driver_phone,
-      "Mục đích": r.purpose,
-      "Trạng thái": STATUS_LABELS[r.status]?.text || r.status,
-      "Lý do từ chối": r.reject_reason || "",
-      "Yêu cầu đăng ký lại": r.rework_note || "",
-      "Giờ vào cổng": r.check_in_time ? new Date(r.check_in_time).toLocaleString("vi-VN") : "",
-      "Giờ ra cổng": r.check_out_time ? new Date(r.check_out_time).toLocaleString("vi-VN") : "",
-      "Link ảnh tờ khai": r.paper_form_url || "",
-    }));
+  async function handleExportExcel() {
+    setExportingExcel(true);
+    try {
+      const XLSX = await import("xlsx");
+      const rows = filteredRegistrations.map((r, idx) => ({
+        STT: idx + 1,
+        "Mã phiếu": r.ticket_code || "",
+        "Ngày đăng ký": r.created_at ? new Date(r.created_at).toLocaleString("vi-VN") : "",
+        "Biển số xe": r.plate_number,
+        "Loại xe": r.vehicle_type,
+        "Bộ phận cần gặp": r.target_department || "",
+        "Công ty / Đơn vị": r.company_name,
+        "Tên tài xế": r.driver_name,
+        "SĐT tài xế": r.driver_phone,
+        "Mục đích": r.purpose,
+        "Trạng thái": STATUS_LABELS[r.status]?.text || r.status,
+        "Lý do từ chối": r.reject_reason || "",
+        "Yêu cầu đăng ký lại": r.rework_note || "",
+        "Giờ vào cổng": r.check_in_time ? new Date(r.check_in_time).toLocaleString("vi-VN") : "",
+        "Giờ ra cổng": r.check_out_time ? new Date(r.check_out_time).toLocaleString("vi-VN") : "",
+        "Link ảnh tờ khai": r.paper_form_url || "",
+      }));
 
-    const ws = XLSX.utils.json_to_sheet(rows);
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, "XeRaVao");
-    XLSX.writeFile(wb, "BaoCaoXeRaVao.xlsx");
+      const ws = XLSX.utils.json_to_sheet(rows);
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, "XeRaVao");
+      const suffix = dateFilter || getLocalDateString(new Date());
+      XLSX.writeFile(wb, `BaoCaoXeRaVao_${suffix}.xlsx`);
+    } catch (err) {
+      alert("Lỗi xuất Excel: " + err.message);
+    } finally {
+      setExportingExcel(false);
+    }
   }
 
-  const canOperate = mounted && storageReady && isCurrentUnlocked;
-
   return (
-    <div className="min-h-screen bg-slate-50 p-3.5 sm:p-5 md:p-6">
+    <div className="min-h-dvh bg-slate-100 pb-12">
+      {/* Password Verification Modal */}
       {authModal && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="auth-modal-title"
+          className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4"
+        >
           <form
             onSubmit={handlePasswordSubmit}
-            className="bg-white w-full max-w-md rounded-2xl border p-5 sm:p-6 space-y-4 shadow-xl"
+            className="bg-white w-full max-w-md rounded-2xl border border-slate-200 p-6 space-y-4 shadow-2xl"
           >
-            <div className="space-y-1">
-              <p className="text-xs font-semibold uppercase tracking-wide text-blue-600">
-                Xác thực truy cập
-              </p>
-              <h2 className="text-lg sm:text-xl font-bold text-slate-900">
-                Nhập mật khẩu: {getAccessDisplayName(authModal.nextRole, authModal.nextDept)}
-              </h2>
-              <p className="text-sm text-slate-500">
-                Vui lòng nhập đúng mật khẩu của vai trò hoặc bộ phận để thao tác.
-              </p>
+            <div className="flex items-start gap-3">
+              <div className="w-11 h-11 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
+                <Icon name="lock" className="w-5 h-5" />
+              </div>
+              <div className="space-y-1">
+                <p className="text-xs font-bold uppercase tracking-wider text-blue-600">
+                  Xác thực quyền thao tác
+                </p>
+                <h2 id="auth-modal-title" className="text-lg font-bold text-slate-900">
+                  {getAccessDisplayName(authModal.nextRole, authModal.nextDept)}
+                </h2>
+                <p className="text-xs text-slate-500">
+                  Nhập mật khẩu của vai trò hoặc bộ phận để mở khóa chức năng xử lý phiếu.
+                </p>
+              </div>
             </div>
 
             <div className="space-y-2">
-              <input
-                type="password"
-                placeholder="Nhập mật khẩu..."
-                value={passwordInput}
-                onChange={(e) => {
-                  setPasswordInput(e.target.value);
-                  if (passwordError) setPasswordError("");
-                }}
-                className="w-full border rounded-xl px-4 py-3 text-base bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
-                autoFocus
-              />
+              <label htmlFor="role-password-input" className="block text-xs font-semibold text-slate-700">
+                Mật khẩu truy cập
+              </label>
+              <div className="relative">
+                <input
+                  id="role-password-input"
+                  type={showPassword ? "text" : "password"}
+                  autoComplete="current-password"
+                  placeholder="Nhập mật khẩu..."
+                  value={passwordInput}
+                  onChange={(e) => {
+                    setPasswordInput(e.target.value);
+                    if (passwordError) setPasswordError("");
+                  }}
+                  className="w-full min-h-[46px] border border-slate-300 rounded-xl pl-4 pr-12 py-2.5 text-base sm:text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-600"
+                  autoFocus
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((prev) => !prev)}
+                  aria-label={showPassword ? "Ẩn mật khẩu" : "Hiện mật khẩu"}
+                  className="absolute right-2 top-1/2 -translate-y-1/2 w-9 h-9 rounded-lg text-slate-500 hover:bg-slate-100 flex items-center justify-center cursor-pointer"
+                >
+                  <Icon name={showPassword ? "eye-off" : "eye"} className="w-4 h-4" />
+                </button>
+              </div>
               {passwordError && (
-                <p className="text-sm text-red-600 font-medium">{passwordError}</p>
+                <p role="alert" className="text-xs text-rose-600 font-semibold flex items-center gap-1.5">
+                  <Icon name="alert" className="w-4 h-4 shrink-0" />
+                  <span>{passwordError}</span>
+                </p>
               )}
             </div>
 
-            <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2.5 pt-1">
+            <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2.5 pt-2">
               <button
                 type="button"
                 onClick={() => {
@@ -1091,95 +1533,238 @@ export default function HomePage() {
                   setPasswordInput("");
                   setPasswordError("");
                 }}
-                className="border bg-white hover:bg-slate-50 text-slate-700 font-semibold px-4 py-2.5 rounded-xl text-base sm:text-sm"
+                className="min-h-[44px] border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 font-semibold px-4 py-2.5 rounded-xl text-sm cursor-pointer"
               >
-                Đóng / Đổi BP khác
+                Đóng / Đổi vai trò
               </button>
               <button
                 type="submit"
-                className="bg-blue-600 hover:bg-blue-700 text-white font-semibold px-5 py-2.5 rounded-xl text-base sm:text-sm"
+                disabled={verifyingAuth}
+                className="min-h-[44px] bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white font-semibold px-5 py-2.5 rounded-xl text-sm flex items-center justify-center gap-2 cursor-pointer"
               >
-                Xác nhận vào
+                <Icon name="unlock" className="w-4 h-4" />
+                <span>{verifyingAuth ? "Đang kiểm tra..." : "Mở khóa truy cập"}</span>
               </button>
             </div>
           </form>
         </div>
       )}
 
-      <div className="max-w-5xl mx-auto space-y-4 sm:space-y-5">
-        {alertBanner && (
-          <div className="bg-blue-600 text-white px-4 py-3 rounded-xl shadow flex items-center justify-between gap-3 text-sm sm:text-base font-medium">
-            <span>🔔 {alertBanner}</span>
-            <button
-              type="button"
-              onClick={() => setAlertBanner("")}
-              className="text-white/90 hover:text-white text-sm underline shrink-0"
-            >
-              Đóng
-            </button>
+      {/* Image Lightbox Modal */}
+      {lightboxReg && lightboxReg.paper_form_url && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Ảnh tờ khai xe ${lightboxReg.plate_number}`}
+          onClick={() => setLightboxReg(null)}
+          className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-sm p-4 flex flex-col items-center justify-center"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="max-w-3xl w-full flex items-center justify-between text-white mb-3 gap-3"
+          >
+            <div>
+              <p className="text-sm font-bold">
+                Ảnh tờ khai — Xe {lightboxReg.plate_number} ({lightboxReg.company_name})
+              </p>
+              <p className="text-xs text-slate-300">{lightboxReg.ticket_code}</p>
+            </div>
+            <div className="flex items-center gap-2">
+              <a
+                href={lightboxReg.paper_form_url}
+                target="_blank"
+                rel="noreferrer"
+                className="bg-white/15 hover:bg-white/25 text-white text-xs font-semibold px-3.5 py-2 rounded-full"
+              >
+                Mở tab gốc
+              </a>
+              <button
+                type="button"
+                onClick={() => setLightboxReg(null)}
+                className="inline-flex items-center gap-1 bg-white/20 hover:bg-white/30 text-white text-xs font-semibold px-3.5 py-2 rounded-full cursor-pointer"
+              >
+                <Icon name="x" className="w-4 h-4" />
+                <span>Đóng</span>
+              </button>
+            </div>
           </div>
-        )}
+          <img
+            src={lightboxReg.paper_form_url}
+            alt={`Tờ khai xe ${lightboxReg.plate_number}`}
+            onClick={(e) => e.stopPropagation()}
+            className="max-h-[80dvh] max-w-full rounded-2xl object-contain bg-slate-900 shadow-2xl"
+          />
+        </div>
+      )}
 
-        <div className="bg-white p-4 sm:p-5 rounded-xl border flex flex-col md:flex-row md:items-center md:justify-between gap-3.5">
-          <div className="space-y-1">
-            <div className="flex items-center gap-2.5 flex-wrap">
-              <h1 className="text-xl sm:text-2xl font-bold text-slate-900">Kiểm Soát Xe Ra Vào Cổng</h1>
+      {/* Approval History Logs Modal */}
+      {historyModalReg && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="history-modal-title"
+          onClick={() => setHistoryModalReg(null)}
+          className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white w-full max-w-lg rounded-2xl border border-slate-200 shadow-2xl overflow-hidden max-h-[85dvh] flex flex-col"
+          >
+            <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between gap-3 bg-slate-50">
+              <div>
+                <h2 id="history-modal-title" className="text-base font-bold text-slate-900">
+                  Lịch sử xử lý — Xe {historyModalReg.plate_number}
+                </h2>
+                <p className="text-xs text-slate-500">
+                  Mã phiếu: {historyModalReg.ticket_code || `#${historyModalReg.id}`} •{" "}
+                  {historyModalReg.company_name}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setHistoryModalReg(null)}
+                aria-label="Đóng lịch sử"
+                className="w-9 h-9 rounded-xl bg-white border border-slate-200 hover:bg-slate-100 flex items-center justify-center text-slate-600 cursor-pointer"
+              >
+                <Icon name="x" className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-5 overflow-y-auto space-y-3">
+              {loadingHistory ? (
+                <p className="text-sm text-slate-500 text-center py-6">Đang tải lịch sử duyệt...</p>
+              ) : historyLogs.length === 0 ? (
+                <p className="text-sm text-slate-500 text-center py-6">
+                  Chưa có bản ghi lịch sử nào cho phiếu xe này.
+                </p>
+              ) : (
+                <ol className="relative border-l-2 border-blue-200 ml-3 space-y-4">
+                  {historyLogs.map((item) => (
+                    <li key={item.id} className="ml-5">
+                      <span className="absolute -left-[7px] mt-1.5 w-3 h-3 rounded-full bg-blue-600 ring-4 ring-white" />
+                      <div className="bg-slate-50 border border-slate-200/80 rounded-xl p-3 space-y-1">
+                        <div className="flex items-center justify-between gap-2 flex-wrap">
+                          <span className="text-xs font-bold text-blue-800">{item.step_name}</span>
+                          <span className="text-[11px] text-slate-500 tabular-nums">
+                            {item.created_at
+                              ? new Date(item.created_at).toLocaleString("vi-VN")
+                              : ""}
+                          </span>
+                        </div>
+                        <p className="text-sm font-medium text-slate-900">{item.action}</p>
+                        <p className="text-xs text-slate-500">
+                          Thực hiện bởi: <b className="text-slate-700">{item.actor_name || "-"}</b>
+                        </p>
+                        {item.note && (
+                          <p className="text-xs bg-amber-50 border border-amber-200 text-amber-900 rounded-lg px-2.5 py-1.5 mt-1">
+                            Ghi chú: {item.note}
+                          </p>
+                        )}
+                      </div>
+                    </li>
+                  ))}
+                </ol>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Top Navigation & Brand Bar */}
+      <header className="bg-white border-b border-slate-200/90 sticky top-0 z-30 shadow-sm">
+        <div className="max-w-6xl mx-auto px-3.5 sm:px-6 py-3.5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+          {/* Left: Brand & Quick Notification Controls */}
+          <div className="flex items-center justify-between gap-3 flex-wrap">
+            <div className="flex items-center gap-3">
+              <div className="w-11 h-11 rounded-xl bg-gradient-to-br from-blue-600 to-indigo-700 text-white flex items-center justify-center shadow-sm shrink-0">
+                <Icon name="shield" className="w-6 h-6" />
+              </div>
+              <div>
+                <div className="flex items-center gap-2">
+                  <h1 className="text-lg sm:text-xl font-extrabold text-slate-900 tracking-tight">
+                    Kiểm Soát Xe Ra Vào Cổng
+                  </h1>
+                  <span
+                    title="Kết nối dữ liệu thời gian thực"
+                    className="hidden sm:inline-flex items-center gap-1.5 text-[11px] font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200 px-2 py-0.5 rounded-full"
+                  >
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                    Realtime
+                  </span>
+                </div>
+                <p className="text-xs text-slate-500 flex items-center gap-1.5 flex-wrap">
+                  <span>Vai trò:</span>
+                  <strong className="text-slate-800">
+                    {role === "department"
+                      ? activeDepartment
+                        ? `BP ${activeDepartment}`
+                        : "Bộ phận (Chưa chọn)"
+                      : ROLE_LABELS[role]}
+                  </strong>
+                  <span
+                    className={`inline-flex items-center gap-1 font-semibold px-2 py-0.5 rounded-md text-[11px] ${
+                      canOperate
+                        ? "bg-emerald-50 text-emerald-700"
+                        : "bg-amber-50 text-amber-800"
+                    }`}
+                  >
+                    <Icon name={canOperate ? "unlock" : "lock"} className="w-3 h-3" />
+                    {canOperate ? "Đã mở khóa" : "Đang khóa"}
+                  </span>
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-1.5 flex-wrap">
               <button
                 type="button"
                 onClick={() => setBellOpen((prev) => !prev)}
-                className="relative inline-flex items-center gap-1.5 bg-amber-50 hover:bg-amber-100 border border-amber-300 text-amber-900 px-3 py-1.5 rounded-full text-sm font-semibold"
-                title="Tin mới cần xử lý"
+                aria-expanded={bellOpen}
+                className="min-h-[40px] inline-flex items-center gap-1.5 bg-amber-50 hover:bg-amber-100 border border-amber-300 text-amber-950 px-3 py-1.5 rounded-xl text-xs font-semibold transition cursor-pointer"
               >
-                <span>🔔</span>
-                <span>Tin chờ xử lý</span>
-                <span className="bg-red-600 text-white text-xs font-bold px-2 py-0.5 rounded-full">
+                <Icon name="bell" className="w-4 h-4 text-amber-700" />
+                <span className="hidden sm:inline">Chờ xử lý</span>
+                <span className="bg-rose-600 text-white text-xs font-bold px-2 py-0.5 rounded-full tabular-nums">
                   {pendingNotifications.length}
                 </span>
               </button>
+
               <button
                 type="button"
                 onClick={() => setSoundEnabled((prev) => !prev)}
-                className={`px-3 py-1.5 rounded-full text-xs font-semibold border ${
+                aria-pressed={soundEnabled}
+                title={soundEnabled ? "Tắt âm báo" : "Bật âm báo"}
+                className={`min-h-[40px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold border transition cursor-pointer ${
                   soundEnabled
-                    ? "bg-emerald-50 border-emerald-300 text-emerald-800"
-                    : "bg-slate-100 border-slate-300 text-slate-600"
+                    ? "bg-slate-50 border-slate-300 text-slate-800 hover:bg-slate-100"
+                    : "bg-slate-100 border-slate-200 text-slate-400"
                 }`}
               >
-                {soundEnabled ? "🔊 Chuông: Bật" : "🔇 Chuông: Tắt"}
+                <Icon name={soundEnabled ? "volume-on" : "volume-off"} className="w-4 h-4" />
+                <span className="hidden md:inline">{soundEnabled ? "Chuông" : "Tắt tiếng"}</span>
               </button>
+
               {canOperate && (
                 <button
                   type="button"
                   disabled={subscribingPush}
                   onClick={handleEnableWebPush}
-                  className="px-3 py-1.5 rounded-full text-xs font-semibold border bg-indigo-50 hover:bg-indigo-100 border-indigo-300 text-indigo-900"
+                  className="min-h-[40px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold border bg-indigo-50 hover:bg-indigo-100 border-indigo-200 text-indigo-900 transition cursor-pointer"
                 >
-                  {subscribingPush ? "Đang bật Push..." : "📲 Bật thông báo đẩy"}
+                  <Icon name="smartphone" className="w-4 h-4 text-indigo-700" />
+                  <span>{subscribingPush ? "Đang bật..." : "Bật Push"}</span>
                 </button>
               )}
             </div>
-            <p className="text-sm sm:text-xs text-slate-500">
-              Đang chọn:{" "}
-              <b className="text-slate-800">
-                {role === "department"
-                  ? activeDepartment
-                    ? `${ROLE_LABELS.department} - ${activeDepartment}`
-                    : `${ROLE_LABELS.department} (Chưa chọn bộ phận)`
-                  : ROLE_LABELS[role]}
-              </b>{" "}
-              {canOperate ? (
-                <span className="text-emerald-700 font-semibold">(Đã mở khóa)</span>
-              ) : (
-                <span className="text-amber-700 font-semibold">(Chưa mở khóa)</span>
-              )}
-            </p>
           </div>
 
-          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
+          {/* Right: Role Switcher, Unlock & Excel Export */}
+          <div className="flex flex-wrap sm:flex-nowrap items-center gap-2">
             <select
+              aria-label="Chọn vai trò sử dụng"
               value={role}
               onChange={(e) => handleRoleChange(e.target.value)}
-              className="border rounded-lg px-3.5 py-2.5 sm:py-2 text-base sm:text-sm font-medium bg-white"
+              className="min-h-[42px] flex-1 sm:flex-initial border border-slate-300 rounded-xl px-3 py-2 text-base sm:text-xs font-semibold bg-slate-50 hover:bg-white text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-600 cursor-pointer"
             >
               <option value="gatekeeper">Vai trò: Bảo vệ cổng</option>
               <option value="hr">Vai trò: Nhân sự</option>
@@ -1192,9 +1777,9 @@ export default function HomePage() {
                 aria-label="Chọn bộ phận xác nhận"
                 value={activeDepartment}
                 onChange={(e) => handleDepartmentSelect(e.target.value)}
-                className="border rounded-lg px-3.5 py-2.5 sm:py-2 text-base sm:text-sm font-medium bg-white"
+                className="min-h-[42px] flex-1 sm:flex-initial border border-blue-300 rounded-xl px-3 py-2 text-base sm:text-xs font-semibold bg-blue-50 text-blue-950 focus:outline-none focus:ring-2 focus:ring-blue-600 cursor-pointer"
               >
-                <option value="">-- Chọn BP xác nhận trước --</option>
+                <option value="">-- Chọn Bộ phận --</option>
                 {DEPARTMENTS.map((dept) => (
                   <option key={dept} value={dept}>
                     BP: {dept}
@@ -1207,9 +1792,10 @@ export default function HomePage() {
               <button
                 type="button"
                 onClick={handleLockCurrentAccess}
-                className="border bg-slate-100 hover:bg-slate-200 text-slate-800 text-base sm:text-sm font-semibold px-3.5 py-2.5 sm:py-2 rounded-lg"
+                className="min-h-[42px] inline-flex items-center gap-1.5 border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold px-3.5 py-2 rounded-xl cursor-pointer shrink-0"
               >
-                Khóa / Đổi MK
+                <Icon name="lock" className="w-3.5 h-3.5" />
+                <span>Khóa</span>
               </button>
             ) : (
               <button
@@ -1221,68 +1807,210 @@ export default function HomePage() {
                     role === "department" ? activeDepartment : null
                   )
                 }
-                className="bg-blue-600 hover:bg-blue-700 text-white text-base sm:text-sm font-semibold px-3.5 py-2.5 sm:py-2 rounded-lg"
+                className="min-h-[42px] inline-flex items-center gap-1.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold px-3.5 py-2 rounded-xl cursor-pointer shrink-0"
               >
-                Nhập mật khẩu
+                <Icon name="unlock" className="w-3.5 h-3.5" />
+                <span>Mở khóa</span>
               </button>
             )}
 
             <button
               type="button"
+              disabled={exportingExcel}
               onClick={handleExportExcel}
-              className="bg-emerald-600 hover:bg-emerald-700 text-white text-base sm:text-sm font-semibold px-4 py-2.5 sm:py-2 rounded-lg"
+              className="min-h-[42px] inline-flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-semibold px-3.5 py-2 rounded-xl cursor-pointer shrink-0"
             >
-              Xuất Excel (.xlsx)
+              <Icon name="download" className="w-3.5 h-3.5" />
+              <span>{exportingExcel ? "Đang xuất..." : "Xuất Excel"}</span>
             </button>
           </div>
         </div>
+      </header>
 
+      <main className="max-w-6xl mx-auto px-3.5 sm:px-6 pt-4 sm:pt-6 space-y-5">
+        {/* Realtime Toast Banner */}
+        {alertBanner && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="bg-blue-700 text-white px-4 py-3 rounded-2xl shadow-md flex items-center justify-between gap-3 text-sm font-medium"
+          >
+            <div className="flex items-center gap-2.5">
+              <Icon name="bell" className="w-4 h-4 shrink-0" />
+              <span>{alertBanner}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setAlertBanner("")}
+              className="text-white/90 hover:text-white text-xs font-semibold bg-white/15 px-3 py-1.5 rounded-lg shrink-0 cursor-pointer"
+            >
+              Đóng
+            </button>
+          </div>
+        )}
+
+        {/* Quick Pending Drawer */}
         {bellOpen && (
-          <div className="bg-amber-50 border border-amber-300 rounded-xl p-4 space-y-2.5">
+          <section className="bg-amber-50 border border-amber-300 rounded-2xl p-4 space-y-3 shadow-sm">
             <div className="flex items-center justify-between">
-              <h2 className="text-base font-bold text-amber-950">
-                Danh sách phiếu cần xử lý ({pendingNotifications.length})
+              <h2 className="text-sm font-bold text-amber-950 flex items-center gap-2">
+                <Icon name="bell" className="w-4 h-4 text-amber-700" />
+                <span>Phiếu đang chờ vai trò của bạn xử lý ({pendingNotifications.length})</span>
               </h2>
               <button
                 type="button"
                 onClick={() => setBellOpen(false)}
-                className="text-sm text-amber-900 underline"
+                className="text-xs font-semibold text-amber-900 underline cursor-pointer"
               >
                 Thu gọn
               </button>
             </div>
             {pendingNotifications.length === 0 ? (
-              <p className="text-sm text-amber-900">Hiện không có phiếu mới chờ xử lý ở vai trò này.</p>
+              <p className="text-xs text-amber-900">
+                Hiện không có phiếu xe nào chờ xử lý ở vai trò này.
+              </p>
             ) : (
-              <div className="space-y-2">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
                 {pendingNotifications.slice(0, 8).map((item) => (
-                  <div
+                  <button
                     key={item.id}
-                    className="bg-white border border-amber-200 rounded-lg px-3.5 py-2.5 text-sm flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1"
+                    type="button"
+                    onClick={() => {
+                      setStatusTab("MY_QUEUE");
+                      setBellOpen(false);
+                    }}
+                    className="text-left bg-white hover:bg-amber-50/50 border border-amber-200 rounded-xl px-3.5 py-2.5 text-xs flex items-center justify-between gap-2 transition cursor-pointer"
                   >
-                    <div>
-                      <b className="text-blue-700">{item.plate_number}</b> — {item.company_name}
-                      {item.target_department ? ` (BP: ${item.target_department})` : ""}
+                    <div className="truncate">
+                      <b className="text-blue-700 text-sm tabular-nums">{item.plate_number}</b> —{" "}
+                      <span className="font-medium text-slate-800">{item.company_name}</span>
+                      {item.target_department ? ` (BP ${item.target_department})` : ""}
                     </div>
-                    <span className="text-xs font-semibold text-amber-800">
+                    <span className="shrink-0 font-semibold text-amber-800 bg-amber-100 px-2 py-0.5 rounded-full">
                       {STATUS_LABELS[item.status]?.text || item.status}
                     </span>
-                  </div>
+                  </button>
                 ))}
               </div>
             )}
-          </div>
+          </section>
         )}
 
+        {/* 4 Live Operational KPI Cards */}
+        <section className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          <button
+            type="button"
+            onClick={() => setStatusTab(statusTab === "MY_QUEUE" ? "ALL" : "MY_QUEUE")}
+            className={`text-left bg-white p-4 rounded-2xl border transition shadow-sm cursor-pointer ${
+              statusTab === "MY_QUEUE"
+                ? "border-blue-600 ring-2 ring-blue-500/20"
+                : "border-slate-200/90 hover:border-blue-300"
+            }`}
+          >
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-semibold text-slate-500">Cần bạn xử lý</span>
+              <span className="w-8 h-8 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center">
+                <Icon name="bell" className="w-4 h-4" />
+              </span>
+            </div>
+            <p className="text-2xl font-extrabold text-slate-900 mt-2 tabular-nums">
+              {dashboardStats.myQueue}
+            </p>
+            <p className="text-[11px] text-slate-500 mt-0.5 truncate">
+              Theo vai trò đang chọn
+            </p>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setStatusTab(statusTab === "PENDING" ? "ALL" : "PENDING")}
+            className={`text-left bg-white p-4 rounded-2xl border transition shadow-sm cursor-pointer ${
+              statusTab === "PENDING"
+                ? "border-amber-500 ring-2 ring-amber-500/20"
+                : "border-slate-200/90 hover:border-amber-300"
+            }`}
+          >
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-semibold text-slate-500">Đang chờ duyệt</span>
+              <span className="w-8 h-8 rounded-lg bg-amber-50 text-amber-600 flex items-center justify-center">
+                <Icon name="clock" className="w-4 h-4" />
+              </span>
+            </div>
+            <p className="text-2xl font-extrabold text-slate-900 mt-2 tabular-nums">
+              {dashboardStats.waitingPipeline}
+            </p>
+            <p className="text-[11px] text-slate-500 mt-0.5 truncate">
+              Cổng → NS → BP → Sếp
+            </p>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setStatusTab(statusTab === "INSIDE" ? "ALL" : "INSIDE")}
+            className={`text-left bg-white p-4 rounded-2xl border transition shadow-sm cursor-pointer ${
+              statusTab === "INSIDE"
+                ? "border-teal-600 ring-2 ring-teal-500/20"
+                : "border-slate-200/90 hover:border-teal-300"
+            }`}
+          >
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-semibold text-slate-500">Đang trong xưởng</span>
+              <span className="w-8 h-8 rounded-lg bg-teal-50 text-teal-600 flex items-center justify-center">
+                <Icon name="truck" className="w-4 h-4" />
+              </span>
+            </div>
+            <div className="flex items-baseline gap-2 mt-2">
+              <p className="text-2xl font-extrabold text-slate-900 tabular-nums">
+                {dashboardStats.insideFactory}
+              </p>
+              {dashboardStats.overstayCount > 0 && (
+                <span className="text-[11px] font-bold bg-rose-100 text-rose-700 px-2 py-0.5 rounded-full">
+                  {dashboardStats.overstayCount} xe &gt; {OVERSTAY_HOURS}h
+                </span>
+              )}
+            </div>
+            <p className="text-[11px] text-slate-500 mt-0.5 truncate">
+              Xe đã vào, chưa ra cổng
+            </p>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setStatusTab(statusTab === "TODAY" ? "ALL" : "TODAY")}
+            className={`text-left bg-white p-4 rounded-2xl border transition shadow-sm cursor-pointer ${
+              statusTab === "TODAY"
+                ? "border-emerald-600 ring-2 ring-emerald-500/20"
+                : "border-slate-200/90 hover:border-emerald-300"
+            }`}
+          >
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-semibold text-slate-500">Đã ra cổng hôm nay</span>
+              <span className="w-8 h-8 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center">
+                <Icon name="check-circle" className="w-4 h-4" />
+              </span>
+            </div>
+            <p className="text-2xl font-extrabold text-slate-900 mt-2 tabular-nums">
+              {dashboardStats.completedToday}
+            </p>
+            <p className="text-[11px] text-slate-500 mt-0.5 truncate">
+              Hoàn tất lượt vào/ra
+            </p>
+          </button>
+        </section>
+
+        {/* Locked Role Callout */}
         {!canOperate && (
-          <div className="bg-white p-5 sm:p-6 rounded-xl border text-center space-y-3">
+          <section className="bg-white p-6 rounded-2xl border border-slate-200/90 shadow-sm text-center space-y-3">
             {role === "department" && !activeDepartment ? (
               <>
-                <p className="text-base sm:text-lg font-semibold text-slate-800">
-                  Vui lòng chọn Bộ phận xác nhận trước khi nhập mật khẩu
-                </p>
-                <p className="text-sm text-slate-500">
-                  Bấm chọn bộ phận của bạn để mở khung nhập mật khẩu đúng bộ phận đó:
+                <div className="w-12 h-12 rounded-2xl bg-blue-50 text-blue-600 flex items-center justify-center mx-auto">
+                  <Icon name="building" className="w-6 h-6" />
+                </div>
+                <h2 className="text-base sm:text-lg font-bold text-slate-900">
+                  Chọn Bộ phận tiếp nhận để bắt đầu làm việc
+                </h2>
+                <p className="text-xs sm:text-sm text-slate-500 max-w-md mx-auto">
+                  Bấm chọn bộ phận của bạn bên dưới để nhập mật khẩu xác nhận phiếu xe:
                 </p>
                 <div className="flex flex-wrap justify-center gap-2 pt-1">
                   {DEPARTMENTS.map((dept) => (
@@ -1290,22 +2018,25 @@ export default function HomePage() {
                       key={dept}
                       type="button"
                       onClick={() => handleDepartmentSelect(dept)}
-                      className="bg-blue-50 hover:bg-blue-100 border border-blue-200 text-blue-900 font-semibold px-4 py-2 rounded-lg text-sm"
+                      className="min-h-[44px] bg-blue-50 hover:bg-blue-100 border border-blue-200 text-blue-900 font-semibold px-4 py-2 rounded-xl text-sm transition cursor-pointer"
                     >
-                      {dept}
+                      {dept} ({departmentCounts[dept] || 0})
                     </button>
                   ))}
                 </div>
               </>
             ) : (
               <>
-                <p className="text-base sm:text-lg font-semibold text-slate-800">
-                  Bạn đang ở chế độ khóa cho: {getAccessDisplayName(role, activeDepartment)}
+                <div className="w-12 h-12 rounded-2xl bg-amber-50 text-amber-600 flex items-center justify-center mx-auto">
+                  <Icon name="lock" className="w-6 h-6" />
+                </div>
+                <h2 className="text-base sm:text-lg font-bold text-slate-900">
+                  Chế độ chỉ xem — {getAccessDisplayName(role, activeDepartment)} đang khóa
+                </h2>
+                <p className="text-xs sm:text-sm text-slate-500 max-w-lg mx-auto">
+                  Bạn vẫn có thể tra cứu danh sách xe bên dưới. Để đăng ký hoặc phê duyệt phiếu, vui lòng mở khóa bằng mật khẩu.
                 </p>
-                <p className="text-sm text-slate-500">
-                  Hãy kiểm tra đúng Vai trò / Bộ phận ở thanh phía trên, hoặc bấm nút dưới để nhập mật khẩu mở khóa.
-                </p>
-                <div className="flex flex-wrap justify-center gap-2.5 pt-1">
+                <div className="pt-1">
                   <button
                     type="button"
                     onClick={() =>
@@ -1315,22 +2046,39 @@ export default function HomePage() {
                         role === "department" ? activeDepartment : null
                       )
                     }
-                    className="bg-blue-600 hover:bg-blue-700 text-white font-semibold px-5 py-2.5 rounded-lg text-sm"
+                    className="min-h-[46px] inline-flex items-center gap-2 bg-blue-600 hover:bg-blue-700 text-white font-semibold px-6 py-2.5 rounded-xl text-sm shadow-sm transition cursor-pointer"
                   >
-                    Nhập mật khẩu {getAccessDisplayName(role, activeDepartment)}
+                    <Icon name="unlock" className="w-4 h-4" />
+                    <span>Nhập mật khẩu {getAccessDisplayName(role, activeDepartment)}</span>
                   </button>
                 </div>
               </>
             )}
-          </div>
+          </section>
         )}
 
+        {/* Gatekeeper Registration Form */}
         {canOperate && role === "gatekeeper" && (
-          <form onSubmit={handleCreateRegistration} className="bg-white p-4 sm:p-5 rounded-xl border space-y-3.5">
-            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
-              <h2 className="text-base sm:text-lg font-semibold text-slate-800">
-                {resubmitFromId ? "Bước 1: Đăng ký lại xe (sau phản hồi)" : "Bước 1: Đăng ký xe tại cổng"}
-              </h2>
+          <form
+            onSubmit={handleCreateRegistration}
+            className="bg-white p-5 sm:p-6 rounded-2xl border border-slate-200/90 shadow-sm space-y-4"
+          >
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-3 border-b border-slate-100">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-blue-600 text-white flex items-center justify-center shrink-0">
+                  <Icon name="plus" className="w-5 h-5" />
+                </div>
+                <div>
+                  <h2 className="text-base sm:text-lg font-bold text-slate-900">
+                    {resubmitFromId
+                      ? "Bước 1: Sửa & Đăng ký lại phiếu xe"
+                      : "Bước 1: Đăng ký xe mới tại cổng"}
+                  </h2>
+                  <p className="text-xs text-slate-500">
+                    Gõ biển số cũ để tự động điền thông tin tài xế & đơn vị vận tải
+                  </p>
+                </div>
+              </div>
 
               {savedVehicles.length > 0 && (
                 <select
@@ -1340,12 +2088,12 @@ export default function HomePage() {
                     const found = savedVehicles.find((v) => String(v.id) === e.target.value);
                     if (found) applyVehiclePreset(found);
                   }}
-                  className="border border-blue-200 bg-blue-50 text-blue-900 rounded-lg px-3.5 py-2.5 sm:py-1.5 text-sm sm:text-xs font-medium"
+                  className="min-h-[42px] border border-blue-200 bg-blue-50/80 text-blue-950 rounded-xl px-3.5 py-2 text-sm sm:text-xs font-semibold cursor-pointer"
                 >
-                  <option value="">-- Đề xuất nhanh xe cũ đã vào ({savedVehicles.length} xe) --</option>
+                  <option value="">-- Chọn nhanh xe quen ({savedVehicles.length} xe) --</option>
                   {savedVehicles.map((v) => (
                     <option key={v.id} value={v.id}>
-                      {v.plate_number} - {v.company_name} ({v.driver_name || "Không tên"})
+                      {v.plate_number} — {v.company_name} ({v.driver_name || "Không tên"})
                     </option>
                   ))}
                 </select>
@@ -1353,9 +2101,12 @@ export default function HomePage() {
             </div>
 
             {reworkFeedbackBanner && (
-              <div className="bg-orange-50 border border-orange-300 text-orange-900 rounded-xl p-3.5 text-sm sm:text-xs flex items-start justify-between gap-2">
-                <div>
-                  <b>Nội dung yêu cầu sửa / đăng ký lại:</b> {reworkFeedbackBanner}
+              <div className="bg-amber-50 border border-amber-300 text-amber-950 rounded-xl p-3.5 text-xs flex items-start justify-between gap-3">
+                <div className="flex items-start gap-2">
+                  <Icon name="alert" className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+                  <div>
+                    <b>Yêu cầu chỉnh sửa / đăng ký lại:</b> {reworkFeedbackBanner}
+                  </div>
                 </div>
                 <button
                   type="button"
@@ -1363,170 +2114,410 @@ export default function HomePage() {
                     setResubmitFromId(null);
                     setReworkFeedbackBanner("");
                   }}
-                  className="text-orange-700 underline shrink-0"
+                  className="text-amber-800 font-semibold underline shrink-0 cursor-pointer"
                 >
-                  Bỏ ghi chú
+                  Hủy chế độ sửa
                 </button>
               </div>
             )}
 
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-              <input
-                type="text"
-                list="saved-plates-list"
-                placeholder="Biển số xe (VD: 99G01279)"
-                value={plateNumber}
-                onChange={(e) => handlePlateChange(e.target.value)}
-                className="border rounded-lg px-3.5 py-3 sm:py-2 text-base sm:text-sm bg-white"
-              />
-              <datalist id="saved-plates-list">
-                {savedVehicles.map((v) => (
-                  <option
-                    key={v.id}
-                    value={v.plate_number}
-                    label={`${v.company_name} - ${v.driver_name || ""} (${v.purpose || ""})`}
-                  />
-                ))}
-              </datalist>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+              <div className="space-y-1">
+                <label htmlFor="reg-plate" className="block text-xs font-semibold text-slate-700">
+                  Biển số xe <span className="text-rose-600">*</span>
+                </label>
+                <input
+                  id="reg-plate"
+                  type="text"
+                  list="saved-plates-list"
+                  placeholder="VD: 99C-12345"
+                  value={plateNumber}
+                  onChange={(e) => handlePlateChange(e.target.value)}
+                  className="w-full min-h-[44px] border border-slate-300 rounded-xl px-3.5 py-2.5 text-base sm:text-sm font-bold uppercase tracking-wide text-blue-900 bg-white focus:outline-none focus:ring-2 focus:ring-blue-600"
+                />
+                <datalist id="saved-plates-list">
+                  {savedVehicles.map((v) => (
+                    <option
+                      key={v.id}
+                      value={v.plate_number}
+                      label={`${v.company_name} - ${v.driver_name || ""}`}
+                    />
+                  ))}
+                </datalist>
+              </div>
 
-              <select
-                aria-label="Loại xe"
-                value={vehicleType}
-                onChange={(e) => setVehicleType(e.target.value)}
-                className="border rounded-lg px-3.5 py-3 sm:py-2 text-base sm:text-sm bg-white"
-              >
-                {VEHICLE_TYPES.map((type) => (
-                  <option key={type} value={type}>
-                    {type}
-                  </option>
-                ))}
-              </select>
+              <div className="space-y-1">
+                <label htmlFor="reg-type" className="block text-xs font-semibold text-slate-700">
+                  Loại phương tiện
+                </label>
+                <select
+                  id="reg-type"
+                  value={vehicleType}
+                  onChange={(e) => setVehicleType(e.target.value)}
+                  className="w-full min-h-[44px] border border-slate-300 rounded-xl px-3.5 py-2.5 text-base sm:text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-600 cursor-pointer"
+                >
+                  {VEHICLE_TYPES.map((type) => (
+                    <option key={type} value={type}>
+                      {type}
+                    </option>
+                  ))}
+                </select>
+              </div>
 
-              <select
-                aria-label="Bộ phận cần gặp"
-                value={targetDepartment}
-                onChange={(e) => setTargetDepartment(e.target.value)}
-                className="border rounded-lg px-3.5 py-3 sm:py-2 text-base sm:text-sm bg-white"
-              >
-                {DEPARTMENTS.map((dept) => (
-                  <option key={dept} value={dept}>
-                    BP: {dept}
-                  </option>
-                ))}
-              </select>
+              <div className="space-y-1">
+                <label htmlFor="reg-dept" className="block text-xs font-semibold text-slate-700">
+                  Bộ phận tiếp nhận
+                </label>
+                <select
+                  id="reg-dept"
+                  value={targetDepartment}
+                  onChange={(e) => setTargetDepartment(e.target.value)}
+                  className="w-full min-h-[44px] border border-slate-300 rounded-xl px-3.5 py-2.5 text-base sm:text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-600 cursor-pointer"
+                >
+                  {DEPARTMENTS.map((dept) => (
+                    <option key={dept} value={dept}>
+                      BP: {dept}
+                    </option>
+                  ))}
+                </select>
+              </div>
 
-              <input
-                type="text"
-                placeholder="Tên tài xế"
-                value={driverName}
-                onChange={(e) => setDriverName(e.target.value)}
-                className="border rounded-lg px-3.5 py-3 sm:py-2 text-base sm:text-sm bg-white"
-              />
+              <div className="space-y-1">
+                <label htmlFor="reg-company" className="block text-xs font-semibold text-slate-700">
+                  Công ty / Đơn vị vận tải <span className="text-rose-600">*</span>
+                </label>
+                <input
+                  id="reg-company"
+                  type="text"
+                  placeholder="Tên công ty khách / NCC..."
+                  value={companyName}
+                  onChange={(e) => setCompanyName(e.target.value)}
+                  className="w-full min-h-[44px] border border-slate-300 rounded-xl px-3.5 py-2.5 text-base sm:text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-600"
+                />
+              </div>
 
-              <input
-                type="text"
-                placeholder="SĐT tài xế"
-                value={driverPhone}
-                onChange={(e) => setDriverPhone(e.target.value)}
-                className="border rounded-lg px-3.5 py-3 sm:py-2 text-base sm:text-sm bg-white"
-              />
+              <div className="space-y-1">
+                <label htmlFor="reg-driver" className="block text-xs font-semibold text-slate-700">
+                  Họ tên tài xế <span className="text-rose-600">*</span>
+                </label>
+                <input
+                  id="reg-driver"
+                  type="text"
+                  placeholder="Nhập họ tên lái xe..."
+                  value={driverName}
+                  onChange={(e) => setDriverName(e.target.value)}
+                  className="w-full min-h-[44px] border border-slate-300 rounded-xl px-3.5 py-2.5 text-base sm:text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-600"
+                />
+              </div>
 
-              <input
-                type="text"
-                placeholder="Công ty / Đơn vị vận tải"
-                value={companyName}
-                onChange={(e) => setCompanyName(e.target.value)}
-                className="border rounded-lg px-3.5 py-3 sm:py-2 text-base sm:text-sm bg-white"
-              />
+              <div className="space-y-1">
+                <label htmlFor="reg-phone" className="block text-xs font-semibold text-slate-700">
+                  Số điện thoại tài xế
+                </label>
+                <input
+                  id="reg-phone"
+                  type="tel"
+                  inputMode="tel"
+                  placeholder="VD: 0912345678"
+                  value={driverPhone}
+                  onChange={(e) => setDriverPhone(e.target.value)}
+                  className="w-full min-h-[44px] border border-slate-300 rounded-xl px-3.5 py-2.5 text-base sm:text-sm bg-white tabular-nums focus:outline-none focus:ring-2 focus:ring-blue-600"
+                />
+              </div>
             </div>
 
-            <div>
+            <div className="space-y-1">
+              <label htmlFor="reg-purpose" className="block text-xs font-semibold text-slate-700">
+                Mục đích vào cổng / Hàng hóa
+              </label>
               <input
+                id="reg-purpose"
                 type="text"
-                placeholder="Mục đích vào cổng"
+                placeholder="VD: Giao linh kiện, xuất hàng thành phẩm, liên hệ công tác..."
                 value={purpose}
                 onChange={(e) => setPurpose(e.target.value)}
-                className="w-full border rounded-lg px-3.5 py-3 sm:py-2 text-base sm:text-sm bg-white"
+                className="w-full min-h-[44px] border border-slate-300 rounded-xl px-3.5 py-2.5 text-base sm:text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-600"
               />
             </div>
 
-            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pt-1">
-              <input
-                type="file"
-                accept="image/*"
-                onChange={(e) => setPaperFile(e.target.files?.[0] || null)}
-                className="text-sm text-slate-600"
-              />
+            {/* Image Capture + Auto-Compression Bar */}
+            <div className="pt-1 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+              <div className="flex items-center gap-3 flex-wrap">
+                <label className="min-h-[44px] inline-flex items-center gap-2 bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-800 font-semibold px-4 py-2 rounded-xl text-xs cursor-pointer transition">
+                  <Icon name="camera" className="w-4 h-4 text-blue-600" />
+                  <span>{paperFile ? "Đổi ảnh tờ khai" : "Chụp / Chọn ảnh tờ khai"}</span>
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept="image/*"
+                    onChange={handleFileSelect}
+                    className="sr-only"
+                  />
+                </label>
+
+                {compressingImage && (
+                  <span className="text-xs font-medium text-blue-600">
+                    Đang nén ảnh tối ưu...
+                  </span>
+                )}
+
+                {paperPreviewUrl && (
+                  <div className="flex items-center gap-2.5 bg-slate-50 border border-slate-200 rounded-xl p-1.5 pr-3">
+                    <img
+                      src={paperPreviewUrl}
+                      alt="Xem trước ảnh tờ khai"
+                      className="w-10 h-10 rounded-lg object-cover border border-slate-200"
+                    />
+                    <div className="text-xs">
+                      <p className="font-semibold text-emerald-700">{compressionInfo}</p>
+                      <button
+                        type="button"
+                        onClick={clearSelectedPaperFile}
+                        className="text-rose-600 hover:underline font-medium cursor-pointer"
+                      >
+                        Xóa ảnh
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+
               <button
                 type="submit"
-                disabled={submitting}
-                className="bg-blue-600 hover:bg-blue-700 text-white font-semibold px-5 py-3 sm:py-2 rounded-lg text-base sm:text-sm"
+                disabled={submitting || compressingImage}
+                className="min-h-[48px] bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white font-bold px-6 py-3 rounded-xl text-sm shadow-sm transition flex items-center justify-center gap-2 cursor-pointer"
               >
-                {submitting ? "Đang gửi..." : resubmitFromId ? "Gửi đăng ký lại" : "Gửi đăng ký"}
+                <Icon name="send" className="w-4 h-4" />
+                <span>
+                  {submitting
+                    ? "Đang gửi đăng ký..."
+                    : resubmitFromId
+                    ? "Gửi đăng ký lại"
+                    : "Gửi đăng ký xe"}
+                </span>
               </button>
             </div>
           </form>
         )}
 
+        {/* Admin Configuration Panel */}
         {canOperate && role === "admin" && (
-          <form onSubmit={handleSaveSettings} className="bg-white p-4 sm:p-5 rounded-xl border space-y-3">
-            <h2 className="text-base sm:text-lg font-semibold text-slate-800">Cấu hình thông báo WxPusher</h2>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-              <div>
-                <label className="block text-sm sm:text-xs font-medium text-slate-600 mb-1">WXPUSHER_APP_TOKEN</label>
+          <form
+            onSubmit={handleSaveSettings}
+            className="bg-white p-5 sm:p-6 rounded-2xl border border-slate-200/90 shadow-sm space-y-4"
+          >
+            <div className="flex items-center justify-between gap-2 flex-wrap border-b border-slate-100 pb-3">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-slate-900 text-white flex items-center justify-center">
+                  <Icon name="settings" className="w-5 h-5" />
+                </div>
+                <div>
+                  <h2 className="text-base font-bold text-slate-900">
+                    Cấu hình hệ thống & WxPusher
+                  </h2>
+                  <p className="text-xs text-slate-500">
+                    Bảo mật trên máy chủ — chỉ Quản trị viên mở khóa mới xem và chỉnh sửa được
+                  </p>
+                </div>
+              </div>
+
+              {passwordConfig && (
+                <button
+                  type="button"
+                  onClick={() => setShowAdminPasswordsSection((prev) => !prev)}
+                  className="min-h-[38px] text-xs font-semibold text-blue-600 hover:bg-blue-50 px-3 py-1.5 rounded-lg border border-blue-200 cursor-pointer"
+                >
+                  {showAdminPasswordsSection
+                    ? "Ẩn quản lý mật khẩu"
+                    : "Đổi mật khẩu các Bộ phận / Vai trò"}
+                </button>
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+              <div className="space-y-1">
+                <label htmlFor="wx-token" className="block text-xs font-semibold text-slate-700">
+                  WXPUSHER_APP_TOKEN
+                </label>
                 <input
+                  id="wx-token"
                   type="text"
                   placeholder="AT_..."
                   value={appToken}
                   onChange={(e) => setAppToken(e.target.value)}
-                  className="w-full border rounded-lg px-3.5 py-3 sm:py-2 text-base sm:text-sm"
+                  className="w-full min-h-[44px] border border-slate-300 rounded-xl px-3.5 py-2 text-base sm:text-sm font-mono"
                 />
               </div>
-              <div>
-                <label className="block text-sm sm:text-xs font-medium text-slate-600 mb-1">WXPUSHER_BOSS_UID</label>
+              <div className="space-y-1">
+                <label htmlFor="wx-uid" className="block text-xs font-semibold text-slate-700">
+                  WXPUSHER_BOSS_UID (ngăn cách nhiều Sếp bằng dấu phẩy)
+                </label>
                 <input
+                  id="wx-uid"
                   type="text"
-                  placeholder="UID_..."
+                  placeholder="UID_xxx, UID_yyy"
                   value={bossUid}
                   onChange={(e) => setBossUid(e.target.value)}
-                  className="w-full border rounded-lg px-3.5 py-3 sm:py-2 text-base sm:text-sm"
+                  className="w-full min-h-[44px] border border-slate-300 rounded-xl px-3.5 py-2 text-base sm:text-sm font-mono"
                 />
               </div>
             </div>
-            <button
-              type="submit"
-              disabled={savingSettings}
-              className="bg-slate-900 text-white text-base sm:text-sm font-semibold px-4 py-2.5 sm:py-2 rounded-lg"
-            >
-              {savingSettings ? "Đang lưu..." : "Lưu cấu hình"}
-            </button>
+
+            {showAdminPasswordsSection && passwordConfig && (
+              <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-4">
+                <p className="text-xs font-bold uppercase tracking-wider text-slate-600">
+                  Mật khẩu Vai trò & Bộ phận
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  {["gatekeeper", "hr", "admin"].map((rKey) => (
+                    <div key={rKey} className="space-y-1">
+                      <label className="block text-xs font-semibold text-slate-700">
+                        {ROLE_LABELS[rKey]}
+                      </label>
+                      <input
+                        type="text"
+                        value={passwordConfig.roles?.[rKey] || ""}
+                        onChange={(e) =>
+                          setPasswordConfig((prev) => ({
+                            ...prev,
+                            roles: { ...prev.roles, [rKey]: e.target.value },
+                          }))
+                        }
+                        className="w-full min-h-[40px] border border-slate-300 bg-white rounded-lg px-3 py-1.5 text-sm"
+                      />
+                    </div>
+                  ))}
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2 border-t border-slate-200">
+                  {DEPARTMENTS.map((dept) => (
+                    <div key={dept} className="space-y-1">
+                      <label className="block text-xs font-semibold text-slate-700">
+                        BP {dept}
+                      </label>
+                      <input
+                        type="text"
+                        value={passwordConfig.departments?.[dept] || ""}
+                        onChange={(e) =>
+                          setPasswordConfig((prev) => ({
+                            ...prev,
+                            departments: { ...prev.departments, [dept]: e.target.value },
+                          }))
+                        }
+                        className="w-full min-h-[40px] border border-slate-300 bg-white rounded-lg px-3 py-1.5 text-sm"
+                      />
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div className="flex justify-end">
+              <button
+                type="submit"
+                disabled={savingSettings}
+                className="min-h-[44px] bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white text-sm font-semibold px-5 py-2.5 rounded-xl cursor-pointer"
+              >
+                {savingSettings ? "Đang lưu..." : "Lưu cấu hình hệ thống"}
+              </button>
+            </div>
           </form>
         )}
 
-        <div className="bg-white p-3.5 sm:p-4 rounded-xl border space-y-2.5">
-          <div className="flex items-center justify-between">
-            <span className="text-sm sm:text-xs font-semibold text-slate-700">Lọc theo bộ phận:</span>
-            {departmentFilter !== "ALL" && (
-              <button
-                type="button"
-                onClick={() => {
-                  setDepartmentFilter("ALL");
-                  setSelectedIds([]);
-                }}
-                className="text-sm sm:text-xs text-blue-600 underline font-medium"
-              >
-                Xem tất cả
-              </button>
-            )}
+        {/* Unified Search, Status Tabs, Date & Department Filter Bar */}
+        <section className="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200/90 shadow-sm space-y-3.5">
+          <div className="flex flex-col md:flex-row gap-3">
+            {/* Search Box */}
+            <div className="relative flex-1">
+              <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none">
+                <Icon name="search" className="w-4 h-4" />
+              </span>
+              <input
+                type="search"
+                aria-label="Tìm kiếm biển số, mã phiếu, công ty hoặc tài xế"
+                placeholder="Tìm biển số, mã phiếu, tên tài xế, SĐT, công ty..."
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                className="w-full min-h-[44px] border border-slate-300 rounded-xl pl-10 pr-9 py-2 text-base sm:text-sm bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-600"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery("")}
+                  aria-label="Xóa từ khóa tìm kiếm"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 w-7 h-7 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 flex items-center justify-center cursor-pointer"
+                >
+                  <Icon name="x" className="w-4 h-4" />
+                </button>
+              )}
+            </div>
+
+            {/* Date Filter */}
+            <div className="flex items-center gap-2">
+              <div className="relative flex-1 sm:flex-initial">
+                <input
+                  type="date"
+                  aria-label="Lọc theo ngày"
+                  value={dateFilter}
+                  onChange={(e) => setDateFilter(e.target.value)}
+                  className="w-full min-h-[44px] border border-slate-300 rounded-xl px-3.5 py-2 text-base sm:text-xs font-medium bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-600 cursor-pointer"
+                />
+              </div>
+              {(dateFilter || searchQuery || statusTab !== "ALL" || departmentFilter !== "ALL") && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchQuery("");
+                    setDateFilter("");
+                    setStatusTab("ALL");
+                    if (role !== "department") setDepartmentFilter("ALL");
+                  }}
+                  className="min-h-[44px] text-xs font-semibold text-blue-600 hover:bg-blue-50 px-3 py-2 rounded-xl border border-blue-200 shrink-0 cursor-pointer"
+                >
+                  Đặt lại lọc
+                </button>
+              )}
+            </div>
           </div>
-          <div className="flex items-center gap-2 overflow-x-auto pb-1">
+
+          {/* Status Quick Tabs */}
+          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+            {[
+              { id: "ALL", label: `Tất cả (${registrations.length})` },
+              { id: "MY_QUEUE", label: `Cần tôi xử lý (${dashboardStats.myQueue})` },
+              { id: "INSIDE", label: `Đang trong xưởng (${dashboardStats.insideFactory})` },
+              { id: "PENDING", label: `Đang chờ duyệt (${dashboardStats.waitingPipeline})` },
+              { id: "REJECTED", label: "Từ chối / Đăng ký lại" },
+              { id: "TODAY", label: "Trong hôm nay" },
+            ].map((tab) => {
+              const active = statusTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setStatusTab(tab.id)}
+                  className={`min-h-[36px] shrink-0 px-3.5 py-1.5 rounded-xl text-xs font-semibold transition cursor-pointer ${
+                    active
+                      ? "bg-blue-600 text-white shadow-sm"
+                      : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Department Filter Pills */}
+          <div className="pt-2 border-t border-slate-100 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+            <span className="text-xs font-semibold text-slate-500 mr-1 shrink-0">Bộ phận:</span>
             <button
               type="button"
               onClick={() => {
                 setDepartmentFilter("ALL");
                 setSelectedIds([]);
               }}
-              className={`shrink-0 px-3.5 py-2 sm:px-3 sm:py-1.5 rounded-full text-sm sm:text-xs font-semibold transition ${
+              className={`min-h-[34px] shrink-0 px-3 py-1 rounded-full text-xs font-semibold transition cursor-pointer ${
                 departmentFilter === "ALL"
                   ? "bg-slate-900 text-white"
                   : "bg-slate-100 text-slate-700 hover:bg-slate-200"
@@ -1550,40 +2541,46 @@ export default function HomePage() {
                       setSelectedIds([]);
                     }
                   }}
-                  className={`shrink-0 px-3.5 py-2 sm:px-3 sm:py-1.5 rounded-full text-sm sm:text-xs font-semibold transition ${
+                  className={`min-h-[34px] shrink-0 inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold transition cursor-pointer ${
                     active
-                      ? "bg-blue-600 text-white"
+                      ? "bg-indigo-600 text-white"
                       : "bg-slate-100 text-slate-700 hover:bg-slate-200"
                   }`}
                 >
-                  {dept} ({count}){role === "department" && !deptUnlocked ? " 🔒" : ""}
+                  <span>
+                    {dept} ({count})
+                  </span>
+                  {role === "department" && !deptUnlocked && (
+                    <Icon name="lock" className="w-3 h-3 opacity-75" />
+                  )}
                 </button>
               );
             })}
           </div>
-        </div>
+        </section>
 
+        {/* Bulk Operations Bar */}
         {canOperate && selectableRegistrations.length > 0 && (
-          <div className="bg-white p-4 rounded-xl border flex flex-col md:flex-row md:items-center md:justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-2 text-sm sm:text-xs">
+          <section className="bg-white p-4 rounded-2xl border border-blue-200 shadow-sm flex flex-col md:flex-row md:items-center md:justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2 text-xs">
               <button
                 type="button"
                 onClick={handleSelectAllEligible}
-                className="bg-slate-100 hover:bg-slate-200 text-slate-800 font-semibold px-3.5 py-2 sm:px-3 sm:py-1.5 rounded-lg"
+                className="min-h-[38px] bg-slate-100 hover:bg-slate-200 text-slate-800 font-semibold px-3.5 py-1.5 rounded-xl cursor-pointer"
               >
-                Chọn tất cả ({selectableRegistrations.length} xe)
+                Chọn tất cả hợp lệ ({selectableRegistrations.length} xe)
               </button>
               {selectedIds.length > 0 && (
                 <button
                   type="button"
                   onClick={handleClearSelection}
-                  className="bg-white border hover:bg-slate-50 text-slate-600 font-semibold px-3.5 py-2 sm:px-3 sm:py-1.5 rounded-lg"
+                  className="min-h-[38px] bg-white border border-slate-300 hover:bg-slate-50 text-slate-600 font-semibold px-3.5 py-1.5 rounded-xl cursor-pointer"
                 >
                   Bỏ chọn
                 </button>
               )}
-              <span className="text-slate-600 font-medium">
-                Đã chọn: <b className="text-blue-700">{selectedIds.length}</b> xe
+              <span className="text-slate-600 font-medium pl-1">
+                Đang chọn: <b className="text-blue-700 tabular-nums">{selectedIds.length}</b> xe
               </span>
             </div>
 
@@ -1594,17 +2591,17 @@ export default function HomePage() {
                     type="button"
                     disabled={bulkProcessing || selectedIds.length === 0}
                     onClick={() => handleBulkAction("hr_confirm")}
-                    className="bg-blue-600 hover:bg-blue-700 disabled:opacity-40 text-white text-sm sm:text-xs font-semibold px-3.5 py-2.5 sm:px-3 sm:py-2 rounded-lg"
+                    className="min-h-[40px] bg-blue-600 hover:bg-blue-700 disabled:opacity-40 text-white text-xs font-semibold px-4 py-2 rounded-xl cursor-pointer"
                   >
-                    {bulkProcessing ? "Đang xử lý..." : "Nhân sự xác nhận xe đã chọn"}
+                    {bulkProcessing ? "Đang xử lý..." : "Nhân sự xác nhận mục đã chọn"}
                   </button>
                   <button
                     type="button"
                     disabled={bulkProcessing || selectedIds.length === 0}
                     onClick={() => handleBulkAction("hr_notify_boss")}
-                    className="bg-amber-600 hover:bg-amber-700 disabled:opacity-40 text-white text-sm sm:text-xs font-semibold px-3.5 py-2.5 sm:px-3 sm:py-2 rounded-lg"
+                    className="min-h-[40px] bg-amber-600 hover:bg-amber-700 disabled:opacity-40 text-white text-xs font-semibold px-4 py-2 rounded-xl cursor-pointer"
                   >
-                    {bulkProcessing ? "Đang gửi..." : "Gửi yêu cầu trình Sếp tất cả đã chọn"}
+                    {bulkProcessing ? "Đang gửi..." : "Trình Sếp tất cả đã chọn"}
                   </button>
                 </>
               )}
@@ -1614,9 +2611,9 @@ export default function HomePage() {
                   type="button"
                   disabled={bulkProcessing || selectedIds.length === 0}
                   onClick={() => handleBulkAction("dept_confirm")}
-                  className="bg-indigo-600 hover:bg-indigo-700 disabled:opacity-40 text-white text-sm sm:text-xs font-semibold px-3.5 py-2.5 sm:px-3 sm:py-2 rounded-lg"
+                  className="min-h-[40px] bg-indigo-600 hover:bg-indigo-700 disabled:opacity-40 text-white text-xs font-semibold px-4 py-2 rounded-xl cursor-pointer"
                 >
-                  {bulkProcessing ? "Đang xử lý..." : "Bộ phận xác nhận xe đã chọn"}
+                  {bulkProcessing ? "Đang xử lý..." : "Bộ phận xác nhận mục đã chọn"}
                 </button>
               )}
 
@@ -1626,7 +2623,7 @@ export default function HomePage() {
                     type="button"
                     disabled={bulkProcessing || selectedIds.length === 0}
                     onClick={() => handleBulkAction("gate_check_in")}
-                    className="bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 text-white text-sm sm:text-xs font-semibold px-3.5 py-2.5 sm:px-3 sm:py-2 rounded-lg"
+                    className="min-h-[40px] bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 text-white text-xs font-semibold px-4 py-2 rounded-xl cursor-pointer"
                   >
                     {bulkProcessing ? "Đang xử lý..." : "Cho vào cổng xe đã chọn"}
                   </button>
@@ -1634,7 +2631,7 @@ export default function HomePage() {
                     type="button"
                     disabled={bulkProcessing || selectedIds.length === 0}
                     onClick={() => handleBulkAction("gate_check_out")}
-                    className="bg-slate-800 hover:bg-slate-900 disabled:opacity-40 text-white text-sm sm:text-xs font-semibold px-3.5 py-2.5 sm:px-3 sm:py-2 rounded-lg"
+                    className="min-h-[40px] bg-slate-800 hover:bg-slate-900 disabled:opacity-40 text-white text-xs font-semibold px-4 py-2 rounded-xl cursor-pointer"
                   >
                     {bulkProcessing ? "Đang xử lý..." : "Xác nhận xe ra đã chọn"}
                   </button>
@@ -1646,32 +2643,55 @@ export default function HomePage() {
                   type="button"
                   disabled={bulkProcessing || selectedIds.length === 0}
                   onClick={() => handleBulkAction("admin_delete")}
-                  className="bg-red-600 hover:bg-red-700 disabled:opacity-40 text-white text-sm sm:text-xs font-semibold px-3.5 py-2.5 sm:px-3 sm:py-2 rounded-lg"
+                  className="min-h-[40px] bg-rose-600 hover:bg-rose-700 disabled:opacity-40 text-white text-xs font-semibold px-4 py-2 rounded-xl cursor-pointer"
                 >
-                  {bulkProcessing ? "Đang xóa..." : "Xóa phiếu đã chọn"}
+                  {bulkProcessing ? "Đang xóa..." : "Xóa các phiếu đã chọn"}
                 </button>
               )}
             </div>
-          </div>
+          </section>
         )}
 
-        <div className="space-y-3.5">
+        {/* Vehicle Cards List */}
+        <section className="space-y-3.5">
           {loading ? (
-            <div className="bg-white p-6 rounded-xl border text-center text-base sm:text-sm text-slate-500">
-              Đang tải dữ liệu...
+            <div className="space-y-3">
+              {[1, 2, 3].map((skeleton) => (
+                <div
+                  key={skeleton}
+                  className="bg-white p-5 rounded-2xl border border-slate-200/80 animate-pulse space-y-3"
+                >
+                  <div className="h-5 w-48 bg-slate-200 rounded-lg" />
+                  <div className="h-4 w-3/4 bg-slate-100 rounded-lg" />
+                  <div className="h-2 w-full bg-slate-100 rounded-full" />
+                </div>
+              ))}
             </div>
           ) : filteredRegistrations.length === 0 ? (
-            <div className="bg-white p-6 rounded-xl border text-center text-base sm:text-sm text-slate-500">
-              {departmentFilter === "ALL"
-                ? "Chưa có phiếu đăng ký xe nào."
-                : `Chưa có phiếu đăng ký xe nào thuộc bộ phận ${departmentFilter}.`}
+            <div className="bg-white p-10 rounded-2xl border border-slate-200/90 text-center space-y-2">
+              <div className="w-12 h-12 rounded-2xl bg-slate-100 text-slate-400 flex items-center justify-center mx-auto">
+                <Icon name="truck" className="w-6 h-6" />
+              </div>
+              <p className="text-base font-bold text-slate-800">
+                Không tìm thấy phiếu đăng ký xe phù hợp
+              </p>
+              <p className="text-xs text-slate-500">
+                Thử xóa bộ lọc tìm kiếm hoặc chuyển tab trạng thái sang &ldquo;Tất cả&rdquo;.
+              </p>
             </div>
           ) : (
             filteredRegistrations.map((reg) => {
-              const badge = STATUS_LABELS[reg.status] || { text: reg.status, color: "bg-slate-100 text-slate-700" };
+              const badge = STATUS_LABELS[reg.status] || {
+                text: reg.status,
+                color: "bg-slate-100 text-slate-700 border-slate-300",
+                dot: "bg-slate-500",
+                step: 1,
+              };
               const eligible = canOperate && isEligibleForRole(reg, role, activeDepartment);
               const isChecked = selectedIds.includes(reg.id);
               const isFresh = mounted && isNewItem(reg, nowMs);
+              const stayInfo =
+                reg.status === "checked_in" ? formatStayDuration(reg.check_in_time, nowMs) : null;
               const isRejectingThis = rejectingId === reg.id;
               const isReturningThis = returningId === reg.id;
               const canHrSendBackToGate =
@@ -1684,82 +2704,172 @@ export default function HomePage() {
                 resubmitFromId !== reg.id;
 
               return (
-                <div
+                <article
                   key={reg.id}
-                  className={`bg-white p-4 sm:p-5 rounded-xl border space-y-3.5 ${
-                    isChecked ? "ring-2 ring-blue-500 border-blue-300" : ""
+                  className={`bg-white p-4 sm:p-5 rounded-2xl border transition shadow-sm space-y-3.5 ${
+                    isChecked
+                      ? "ring-2 ring-blue-600 border-blue-400"
+                      : eligible
+                      ? "border-blue-200/90 hover:border-blue-300"
+                      : "border-slate-200/90"
                   }`}
                 >
-                  <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3.5">
-                    <div className="flex items-start gap-3">
+                  <div className="flex flex-col lg:flex-row lg:items-start lg:justify-between gap-4">
+                    <div className="flex items-start gap-3 flex-1 min-w-0">
                       {eligible && (
                         <input
                           type="checkbox"
                           aria-label={`Chọn xe ${reg.plate_number}`}
                           checked={isChecked}
                           onChange={() => toggleSelectOne(reg.id)}
-                          className="mt-1.5 h-5 w-5 sm:h-4 sm:w-4 rounded border-slate-300 text-blue-600 cursor-pointer shrink-0"
+                          className="mt-2 h-5 w-5 rounded border-slate-300 text-blue-600 cursor-pointer shrink-0"
                         />
                       )}
 
-                      <div className="space-y-1.5 text-base sm:text-sm leading-relaxed">
+                      <div className="space-y-2.5 flex-1 min-w-0">
+                        {/* Top Badges Row */}
                         <div className="flex flex-wrap items-center gap-2">
-                          <span className="text-lg sm:text-base font-bold text-blue-700">{reg.plate_number}</span>
+                          <span className="inline-flex items-center px-3 py-1 rounded-lg bg-blue-950 text-white font-extrabold text-base tracking-wider tabular-nums shadow-sm">
+                            {reg.plate_number}
+                          </span>
+
                           {isFresh && (
-                            <span className="text-xs font-bold bg-red-600 text-white px-2.5 py-0.5 rounded-full">
+                            <span className="text-[11px] font-bold bg-rose-600 text-white px-2.5 py-0.5 rounded-full">
                               MỚI
                             </span>
                           )}
-                          {reg.ticket_code && (
-                            <span className="text-xs font-mono bg-slate-100 text-slate-600 px-2.5 py-1 sm:px-2 sm:py-0.5 rounded">
-                              {reg.ticket_code}
-                            </span>
-                          )}
-                          <span className={`text-xs font-semibold px-3 py-1 sm:px-2.5 sm:py-0.5 rounded-full ${badge.color}`}>
+
+                          <span
+                            className={`inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1 rounded-full border ${badge.color}`}
+                          >
+                            <span className={`w-2 h-2 rounded-full ${badge.dot}`} />
                             {badge.text}
                           </span>
-                          <span className="text-xs bg-slate-100 text-slate-700 px-2.5 py-1 sm:px-2 sm:py-0.5 rounded">
-                            {reg.vehicle_type}
-                          </span>
+
+                          {stayInfo && (
+                            <span
+                              className={`inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-1 rounded-full border tabular-nums ${
+                                stayInfo.isOverstay
+                                  ? "bg-rose-50 text-rose-800 border-rose-300"
+                                  : "bg-teal-50 text-teal-800 border-teal-200"
+                              }`}
+                            >
+                              <Icon name="clock" className="w-3.5 h-3.5" />
+                              <span>Lưu xưởng: {stayInfo.text}</span>
+                            </span>
+                          )}
+
+                          {reg.vehicle_type && (
+                            <span className="text-xs font-medium bg-slate-100 text-slate-700 px-2.5 py-1 rounded-lg">
+                              {reg.vehicle_type}
+                            </span>
+                          )}
+
                           {reg.target_department && (
-                            <span className="text-xs bg-slate-100 text-slate-700 px-2.5 py-1 sm:px-2 sm:py-0.5 rounded">
+                            <span className="text-xs font-semibold bg-indigo-50 text-indigo-800 px-2.5 py-1 rounded-lg">
                               BP: {reg.target_department}
                             </span>
                           )}
+
+                          {reg.ticket_code && (
+                            <span className="text-xs font-mono text-slate-500 tabular-nums">
+                              #{reg.ticket_code}
+                            </span>
+                          )}
                         </div>
-                        <p className="text-slate-800">
-                          <b>Công ty:</b> {reg.company_name} | <b>Tài xế:</b> {reg.driver_name} ({reg.driver_phone})
-                        </p>
-                        <p className="text-slate-800">
-                          <b>Mục đích:</b> {reg.purpose}
-                        </p>
+
+                        {/* Metadata Grid */}
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1 text-sm text-slate-700">
+                          <p className="truncate">
+                            <span className="text-slate-500">Đơn vị:</span>{" "}
+                            <strong className="text-slate-900">{reg.company_name}</strong>
+                          </p>
+                          <p className="truncate">
+                            <span className="text-slate-500">Tài xế:</span>{" "}
+                            <strong className="text-slate-900">{reg.driver_name}</strong>
+                            {reg.driver_phone ? (
+                              <>
+                                {" "}
+                                •{" "}
+                                <a
+                                  href={`tel:${reg.driver_phone}`}
+                                  className="text-blue-600 hover:underline font-medium tabular-nums"
+                                >
+                                  {reg.driver_phone}
+                                </a>
+                              </>
+                            ) : null}
+                          </p>
+                          <p className="sm:col-span-2">
+                            <span className="text-slate-500">Mục đích:</span>{" "}
+                            <span className="text-slate-900 font-medium">{reg.purpose || "-"}</span>
+                          </p>
+                        </div>
+
+                        {/* Timestamps */}
+                        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-500 tabular-nums">
+                          {reg.created_at && (
+                            <span>
+                              Đăng ký: {new Date(reg.created_at).toLocaleString("vi-VN")}
+                            </span>
+                          )}
+                          {reg.check_in_time && (
+                            <span className="text-teal-700 font-medium">
+                              Vào cổng: {new Date(reg.check_in_time).toLocaleString("vi-VN")}
+                            </span>
+                          )}
+                          {reg.check_out_time && (
+                            <span className="text-slate-700 font-medium">
+                              Ra cổng: {new Date(reg.check_out_time).toLocaleString("vi-VN")}
+                            </span>
+                          )}
+                        </div>
+
                         {reg.reject_reason && (
-                          <p className="text-red-600 font-medium">
+                          <div className="bg-rose-50 border border-rose-200 text-rose-900 text-xs font-medium rounded-xl px-3 py-2">
                             <b>Lý do từ chối:</b> {reg.reject_reason}
-                          </p>
+                          </div>
                         )}
+
                         {reg.rework_note && (
-                          <p className="text-orange-700 font-medium">
+                          <div className="bg-amber-50 border border-amber-200 text-amber-950 text-xs font-medium rounded-xl px-3 py-2">
                             <b>Yêu cầu đăng ký lại:</b> {reg.rework_note}
-                          </p>
+                          </div>
                         )}
-                        {reg.paper_form_url && (
-                          <a
-                            href={reg.paper_form_url}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="inline-block text-sm sm:text-xs text-blue-600 underline py-0.5"
+
+                        {/* Stepper */}
+                        <WorkflowStepper status={reg.status} />
+
+                        {/* Auxiliary Links: Photo & Audit Log */}
+                        <div className="flex flex-wrap items-center gap-3 pt-1">
+                          {reg.paper_form_url && (
+                            <button
+                              type="button"
+                              onClick={() => setLightboxReg(reg)}
+                              className="inline-flex items-center gap-1.5 text-xs font-semibold text-blue-600 hover:text-blue-800 cursor-pointer"
+                            >
+                              <Icon name="image" className="w-4 h-4" />
+                              <span>Xem ảnh tờ khai</span>
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => openHistoryModal(reg)}
+                            className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600 hover:text-slate-900 cursor-pointer"
                           >
-                            Xem ảnh tờ khai
-                          </a>
-                        )}
+                            <Icon name="history" className="w-4 h-4" />
+                            <span>Lịch sử xử lý</span>
+                          </button>
+                        </div>
                       </div>
                     </div>
 
+                    {/* Action Buttons Column */}
                     {canOperate && (
-                      <div className="flex flex-wrap gap-2">
+                      <div className="flex flex-wrap lg:flex-col lg:items-stretch gap-2 shrink-0">
                         {role === "hr" && reg.status === "gate_registered" && (
                           <button
+                            type="button"
                             onClick={async () => {
                               try {
                                 await updateStep(
@@ -1774,15 +2884,17 @@ export default function HomePage() {
                                 alert("Lỗi cập nhật: " + err.message);
                               }
                             }}
-                            className="bg-blue-600 text-white text-sm sm:text-xs font-semibold px-4 py-2.5 sm:px-3 sm:py-2 rounded-lg"
+                            className="min-h-[42px] inline-flex items-center justify-center gap-1.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold px-4 py-2.5 rounded-xl cursor-pointer"
                           >
-                            Nhân sự xác nhận
+                            <Icon name="check" className="w-4 h-4" />
+                            <span>Nhân sự xác nhận</span>
                           </button>
                         )}
 
                         {role === "department" && reg.status === "hr_confirmed" && (
                           <>
                             <button
+                              type="button"
                               onClick={async () => {
                                 try {
                                   setRejectingId(null);
@@ -1800,9 +2912,10 @@ export default function HomePage() {
                                   alert("Lỗi cập nhật: " + err.message);
                                 }
                               }}
-                              className="bg-indigo-600 hover:bg-indigo-700 text-white text-sm sm:text-xs font-semibold px-4 py-2.5 sm:px-3 sm:py-2 rounded-lg"
+                              className="min-h-[42px] inline-flex items-center justify-center gap-1.5 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold px-4 py-2.5 rounded-xl cursor-pointer"
                             >
-                              Bộ phận xác nhận
+                              <Icon name="check" className="w-4 h-4" />
+                              <span>Đồng ý tiếp nhận</span>
                             </button>
 
                             <button
@@ -1816,9 +2929,10 @@ export default function HomePage() {
                                   setDeptRejectReason(reg.reject_reason || "");
                                 }
                               }}
-                              className="bg-rose-600 hover:bg-rose-700 text-white text-sm sm:text-xs font-semibold px-4 py-2.5 sm:px-3 sm:py-2 rounded-lg"
+                              className="min-h-[42px] inline-flex items-center justify-center gap-1.5 bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-800 text-xs font-semibold px-4 py-2.5 rounded-xl cursor-pointer"
                             >
-                              Từ chối
+                              <Icon name="x" className="w-4 h-4" />
+                              <span>Từ chối</span>
                             </button>
                           </>
                         )}
@@ -1834,13 +2948,16 @@ export default function HomePage() {
                                 setReturningId(reg.id);
                                 setHrReworkNote(
                                   reg.rework_note ||
-                                    `Yêu cầu Bảo vệ kiểm tra lại (${reg.reject_reason || "thông tin xe/lái xe"}) và đăng ký lại`
+                                    `Yêu cầu Bảo vệ kiểm tra lại (${
+                                      reg.reject_reason || "thông tin xe/lái xe"
+                                    }) và đăng ký lại`
                                 );
                               }
                             }}
-                            className="bg-orange-600 hover:bg-orange-700 text-white text-sm sm:text-xs font-semibold px-4 py-2.5 sm:px-3 sm:py-2 rounded-lg"
+                            className="min-h-[42px] inline-flex items-center justify-center gap-1.5 bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold px-4 py-2.5 rounded-xl cursor-pointer"
                           >
-                            Yêu cầu Bảo vệ đăng ký lại
+                            <Icon name="refresh" className="w-4 h-4" />
+                            <span>Trả về Bảo vệ</span>
                           </button>
                         )}
 
@@ -1848,23 +2965,27 @@ export default function HomePage() {
                           <button
                             type="button"
                             onClick={() => applyVehiclePreset(reg, { isRework: true })}
-                            className="bg-amber-600 hover:bg-amber-700 text-white text-sm sm:text-xs font-semibold px-4 py-2.5 sm:px-3 sm:py-2 rounded-lg"
+                            className="min-h-[42px] inline-flex items-center justify-center gap-1.5 bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold px-4 py-2.5 rounded-xl cursor-pointer"
                           >
-                            Sửa &amp; đăng ký lại
+                            <Icon name="refresh" className="w-4 h-4" />
+                            <span>Sửa &amp; đăng ký lại</span>
                           </button>
                         )}
 
                         {role === "hr" && reg.status === "dept_confirmed" && (
                           <button
+                            type="button"
                             onClick={() => handleNotifyBoss(reg)}
-                            className="bg-amber-600 text-white text-sm sm:text-xs font-semibold px-4 py-2.5 sm:px-3 sm:py-2 rounded-lg"
+                            className="min-h-[42px] inline-flex items-center justify-center gap-1.5 bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold px-4 py-2.5 rounded-xl cursor-pointer"
                           >
-                            Trình Sếp phê duyệt
+                            <Icon name="send" className="w-4 h-4" />
+                            <span>Trình Sếp phê duyệt</span>
                           </button>
                         )}
 
                         {role === "gatekeeper" && reg.status === "boss_approved" && (
                           <button
+                            type="button"
                             onClick={async () => {
                               try {
                                 await updateStep(
@@ -1879,14 +3000,16 @@ export default function HomePage() {
                                 alert("Lỗi cập nhật: " + err.message);
                               }
                             }}
-                            className="bg-emerald-600 text-white text-sm sm:text-xs font-semibold px-4 py-2.5 sm:px-3 sm:py-2 rounded-lg"
+                            className="min-h-[44px] inline-flex items-center justify-center gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold px-4 py-2.5 rounded-xl shadow-sm cursor-pointer"
                           >
-                            Cho xe vào cổng
+                            <Icon name="log-in" className="w-4 h-4" />
+                            <span>Cho xe vào cổng</span>
                           </button>
                         )}
 
                         {role === "gatekeeper" && reg.status === "checked_in" && (
                           <button
+                            type="button"
                             onClick={async () => {
                               try {
                                 await updateStep(
@@ -1901,41 +3024,46 @@ export default function HomePage() {
                                 alert("Lỗi cập nhật: " + err.message);
                               }
                             }}
-                            className="bg-slate-800 text-white text-sm sm:text-xs font-semibold px-4 py-2.5 sm:px-3 sm:py-2 rounded-lg"
+                            className="min-h-[44px] inline-flex items-center justify-center gap-1.5 bg-slate-800 hover:bg-slate-900 text-white text-xs font-bold px-4 py-2.5 rounded-xl cursor-pointer"
                           >
-                            Xác nhận xe ra
+                            <Icon name="log-out" className="w-4 h-4" />
+                            <span>Xác nhận xe ra</span>
                           </button>
                         )}
 
                         {role === "admin" && (
                           <button
+                            type="button"
                             onClick={() => handleDeleteRegistration(reg)}
-                            className="bg-red-600 hover:bg-red-700 text-white text-sm sm:text-xs font-semibold px-4 py-2.5 sm:px-3 sm:py-2 rounded-lg"
+                            className="min-h-[40px] inline-flex items-center justify-center gap-1.5 bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 text-xs font-semibold px-3.5 py-2 rounded-xl cursor-pointer"
                           >
-                            Xóa phiếu
+                            <Icon name="trash" className="w-3.5 h-3.5" />
+                            <span>Xóa phiếu</span>
                           </button>
                         )}
                       </div>
                     )}
                   </div>
 
+                  {/* Inline Department Reject Form */}
                   {canOperate && role === "department" && reg.status === "hr_confirmed" && isRejectingThis && (
                     <form
                       onSubmit={(e) => handleDepartmentReject(e, reg)}
-                      className="bg-rose-50 border border-rose-200 rounded-xl p-3.5 flex flex-col sm:flex-row gap-2.5"
+                      className="bg-rose-50/80 border border-rose-200 rounded-xl p-3.5 flex flex-col sm:flex-row gap-2.5"
                     >
                       <input
                         type="text"
+                        aria-label="Lý do bộ phận từ chối"
                         placeholder="Nhập lý do bộ phận từ chối (bắt buộc)..."
                         value={deptRejectReason}
                         onChange={(e) => setDeptRejectReason(e.target.value)}
-                        className="flex-1 border border-rose-300 bg-white rounded-lg px-3.5 py-2.5 sm:py-2 text-base sm:text-sm"
+                        className="flex-1 min-h-[42px] border border-rose-300 bg-white rounded-xl px-3.5 py-2 text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-rose-500"
                         autoFocus
                       />
                       <div className="flex gap-2">
                         <button
                           type="submit"
-                          className="bg-rose-700 hover:bg-rose-800 text-white text-sm sm:text-xs font-semibold px-4 py-2.5 sm:py-2 rounded-lg"
+                          className="min-h-[42px] bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold px-4 py-2 rounded-xl cursor-pointer"
                         >
                           Xác nhận từ chối
                         </button>
@@ -1945,7 +3073,7 @@ export default function HomePage() {
                             setRejectingId(null);
                             setDeptRejectReason("");
                           }}
-                          className="bg-white border text-slate-700 text-sm sm:text-xs font-semibold px-3.5 py-2.5 sm:px-3 sm:py-2 rounded-lg"
+                          className="min-h-[42px] bg-white border border-slate-300 text-slate-700 text-xs font-semibold px-3.5 py-2 rounded-xl cursor-pointer"
                         >
                           Hủy
                         </button>
@@ -1953,25 +3081,27 @@ export default function HomePage() {
                     </form>
                   )}
 
+                  {/* Inline HR Return to Gate Form */}
                   {canHrSendBackToGate && isReturningThis && (
                     <form
                       onSubmit={(e) => handleHrReturnToGate(e, reg)}
-                      className="bg-orange-50 border border-orange-200 rounded-xl p-3.5 flex flex-col sm:flex-row gap-2.5"
+                      className="bg-amber-50/80 border border-amber-200 rounded-xl p-3.5 flex flex-col sm:flex-row gap-2.5"
                     >
                       <input
                         type="text"
-                        placeholder="Nhập yêu cầu cho Bảo vệ (VD: Kiểm tra lại biển số/tên lái xe với lái xe rồi đăng ký mới)..."
+                        aria-label="Yêu cầu gửi Bảo vệ"
+                        placeholder="Nhập nội dung yêu cầu Bảo vệ kiểm tra lại..."
                         value={hrReworkNote}
                         onChange={(e) => setHrReworkNote(e.target.value)}
-                        className="flex-1 border border-orange-300 bg-white rounded-lg px-3.5 py-2.5 sm:py-2 text-base sm:text-sm"
+                        className="flex-1 min-h-[42px] border border-amber-300 bg-white rounded-xl px-3.5 py-2 text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-amber-500"
                         autoFocus
                       />
                       <div className="flex gap-2">
                         <button
                           type="submit"
-                          className="bg-orange-700 hover:bg-orange-800 text-white text-sm sm:text-xs font-semibold px-4 py-2.5 sm:py-2 rounded-lg"
+                          className="min-h-[42px] bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold px-4 py-2 rounded-xl cursor-pointer"
                         >
-                          Gửi yêu cầu cho Bảo vệ
+                          Gửi cho Bảo vệ
                         </button>
                         <button
                           type="button"
@@ -1979,19 +3109,19 @@ export default function HomePage() {
                             setReturningId(null);
                             setHrReworkNote("");
                           }}
-                          className="bg-white border text-slate-700 text-sm sm:text-xs font-semibold px-3.5 py-2.5 sm:px-3 sm:py-2 rounded-lg"
+                          className="min-h-[42px] bg-white border border-slate-300 text-slate-700 text-xs font-semibold px-3.5 py-2 rounded-xl cursor-pointer"
                         >
                           Hủy
                         </button>
                       </div>
                     </form>
                   )}
-                </div>
+                </article>
               );
             })
           )}
-        </div>
-      </div>
+        </section>
+      </main>
     </div>
   );
 }
