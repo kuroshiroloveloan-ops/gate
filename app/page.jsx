@@ -324,31 +324,105 @@ export default function HomePage() {
   const [showAdminPasswordsSection, setShowAdminPasswordsSection] = useState(false);
   const [savingSettings, setSavingSettings] = useState(false);
 
+  // Desktop Auto-Update States
+  const [appVersion, setAppVersion] = useState("");
+  const [availableUpdate, setAvailableUpdate] = useState(null);
+  const [updateModalOpen, setUpdateModalOpen] = useState(false);
+  const [updateState, setUpdateState] = useState({
+    phase: "idle",
+    percent: 0,
+    transferredBytes: 0,
+    totalBytes: 0,
+    currentVersion: "",
+    latestVersion: "",
+    error: "",
+    info: null,
+  });
+
   useEffect(() => {
     setMounted(true);
     setNowMs(Date.now());
-    if (
+    const desktopDetected =
       typeof window !== "undefined" &&
-      (Boolean(window.gateDesktop?.isDesktop) || navigator.userAgent.includes("Electron"))
-    ) {
+      (Boolean(window.gateDesktop?.isDesktop) || navigator.userAgent.includes("Electron"));
+    if (desktopDetected) {
       setIsDesktopApp(true);
     }
+
     const timer = setInterval(() => setNowMs(Date.now()), 60000);
-    try {
-      const saved = window.sessionStorage.getItem("gate_unlocked_access_keys");
-      const parsed = saved ? JSON.parse(saved) : [];
-      if (Array.isArray(parsed)) {
-        setUnlockedKeys(parsed);
+
+    async function initStorageAndDesktop() {
+      try {
+        const localRaw = window.localStorage.getItem("gate_user_prefs");
+        const localPrefs = localRaw ? JSON.parse(localRaw) : {};
+        const savedSessionKeys = window.sessionStorage.getItem("gate_unlocked_access_keys");
+        const parsedSessionKeys = savedSessionKeys ? JSON.parse(savedSessionKeys) : null;
+        const savedSessionAdmin =
+          window.sessionStorage.getItem("gate_admin_session_pass") || "";
+
+        let desktopPrefs = {};
+        if (window.gateDesktop?.loadPrefs) {
+          desktopPrefs = (await window.gateDesktop.loadPrefs()) || {};
+        }
+
+        const merged = { ...localPrefs, ...desktopPrefs };
+
+        if (Array.isArray(merged.unlockedKeys) && merged.unlockedKeys.length > 0) {
+          setUnlockedKeys(merged.unlockedKeys);
+        } else if (Array.isArray(parsedSessionKeys)) {
+          setUnlockedKeys(parsedSessionKeys);
+        }
+
+        if (typeof merged.adminSessionPass === "string" && merged.adminSessionPass) {
+          setAdminSessionPass(merged.adminSessionPass);
+        } else if (savedSessionAdmin) {
+          setAdminSessionPass(savedSessionAdmin);
+        }
+
+        if (typeof merged.role === "string" && ROLE_LABELS[merged.role]) {
+          setRole(merged.role);
+        }
+        if (typeof merged.activeDepartment === "string") {
+          setActiveDepartment(merged.activeDepartment);
+        }
+        if (typeof merged.departmentFilter === "string") {
+          setDepartmentFilter(merged.departmentFilter);
+        }
+        if (typeof merged.soundEnabled === "boolean") {
+          setSoundEnabled(merged.soundEnabled);
+        }
+      } catch {
+        // Bỏ qua nếu trình duyệt chặn storage
+      } finally {
+        setStorageReady(true);
       }
-      const savedAdminPass = window.sessionStorage.getItem("gate_admin_session_pass") || "";
-      if (savedAdminPass) {
-        setAdminSessionPass(savedAdminPass);
+
+      if (window.gateDesktop?.getAppVersion) {
+        try {
+          const ver = await window.gateDesktop.getAppVersion();
+          if (ver) setAppVersion(String(ver));
+        } catch {
+          // ignore
+        }
       }
-    } catch {
-      // Bỏ qua nếu trình duyệt chặn storage
-    } finally {
-      setStorageReady(true);
+
+      if (window.gateDesktop?.checkForUpdates) {
+        setTimeout(async () => {
+          try {
+            const res = await window.gateDesktop.checkForUpdates();
+            if (res?.ok) {
+              if (res.currentVersion) setAppVersion(res.currentVersion);
+              if (res.hasUpdate) setAvailableUpdate(res);
+            }
+          } catch {
+            // ignore silent background check errors
+          }
+        }, 1800);
+      }
     }
+
+    initStorageAndDesktop();
+
     return () => clearInterval(timer);
   }, []);
 
@@ -358,12 +432,27 @@ export default function HomePage() {
 
   useEffect(() => {
     if (!storageReady || typeof window === "undefined") return;
+    const prefsPayload = {
+      role,
+      activeDepartment,
+      departmentFilter,
+      unlockedKeys,
+      adminSessionPass,
+      soundEnabled,
+    };
     try {
-      window.sessionStorage.setItem("gate_unlocked_access_keys", JSON.stringify(unlockedKeys));
+      window.sessionStorage.setItem(
+        "gate_unlocked_access_keys",
+        JSON.stringify(unlockedKeys)
+      );
+      window.localStorage.setItem("gate_user_prefs", JSON.stringify(prefsPayload));
     } catch {
       // Bỏ qua nếu trình duyệt chặn storage
     }
-  }, [unlockedKeys, storageReady]);
+    if (window.gateDesktop?.savePrefs) {
+      window.gateDesktop.savePrefs(prefsPayload).catch(() => {});
+    }
+  }, [role, activeDepartment, departmentFilter, unlockedKeys, adminSessionPass, soundEnabled, storageReady]);
 
   useEffect(() => {
     fetchRegistrations();
@@ -383,6 +472,127 @@ export default function HomePage() {
       supabase.removeChannel(channel);
     };
   }, []);
+
+  useEffect(() => {
+    if (typeof window === "undefined" || !window.gateDesktop) return;
+
+    const unsubProgress = window.gateDesktop.onUpdateProgress
+      ? window.gateDesktop.onUpdateProgress((prog) => {
+          setUpdateState((prev) => ({
+            ...prev,
+            phase: prog.phase || prev.phase,
+            percent: typeof prog.percent === "number" ? prog.percent : prev.percent,
+            transferredBytes:
+              typeof prog.transferredBytes === "number"
+                ? prog.transferredBytes
+                : prev.transferredBytes,
+            totalBytes:
+              typeof prog.totalBytes === "number" && prog.totalBytes > 0
+                ? prog.totalBytes
+                : prev.totalBytes,
+            latestVersion: prog.latestVersion || prev.latestVersion,
+          }));
+        })
+      : () => {};
+
+    const unsubTrigger = window.gateDesktop.onTriggerUpdateCheck
+      ? window.gateDesktop.onTriggerUpdateCheck(() => {
+          handleCheckAndUpdate(false);
+        })
+      : () => {};
+
+    return () => {
+      unsubProgress();
+      unsubTrigger();
+    };
+  }, []);
+
+  async function startUpdateDownload(releaseInfo) {
+    if (!window.gateDesktop?.downloadAndInstallUpdate) return;
+    setUpdateModalOpen(true);
+    setUpdateState({
+      phase: "downloading",
+      percent: 1,
+      transferredBytes: 0,
+      totalBytes: Number(releaseInfo?.sizeBytes || 0),
+      currentVersion: releaseInfo?.currentVersion || appVersion,
+      latestVersion: releaseInfo?.latestVersion || "",
+      error: "",
+      info: releaseInfo,
+    });
+
+    const dlRes = await window.gateDesktop.downloadAndInstallUpdate(releaseInfo);
+    if (!dlRes?.ok) {
+      setUpdateState((prev) => ({
+        ...prev,
+        phase: "error",
+        error: dlRes?.error || "Không thể tải bản cập nhật.",
+      }));
+    }
+  }
+
+  async function handleCheckAndUpdate(forceReinstall = false) {
+    if (typeof window === "undefined") return;
+
+    // Trên trình duyệt Web: tải thẳng bộ cài .exe mới nhất từ GitHub Releases
+    if (!window.gateDesktop?.checkForUpdates) {
+      window.open(
+        "https://github.com/kuroshiroloveloan-ops/gate/releases/latest/download/GateControl-Setup.exe",
+        "_blank",
+        "noopener,noreferrer"
+      );
+      return;
+    }
+
+    setUpdateModalOpen(true);
+    setUpdateState((prev) => ({
+      ...prev,
+      phase: "checking",
+      percent: 0,
+      error: "",
+      currentVersion: appVersion || prev.currentVersion,
+    }));
+
+    const checkRes = await window.gateDesktop.checkForUpdates();
+    if (!checkRes?.ok) {
+      setUpdateState((prev) => ({
+        ...prev,
+        phase: "error",
+        currentVersion: checkRes?.currentVersion || appVersion,
+        error: checkRes?.error || "Không thể kết nối GitHub Releases để kiểm tra bản mới.",
+      }));
+      return;
+    }
+
+    if (checkRes.currentVersion) {
+      setAppVersion(checkRes.currentVersion);
+    }
+
+    if (checkRes.hasUpdate || forceReinstall) {
+      setAvailableUpdate(checkRes.hasUpdate ? checkRes : null);
+      await startUpdateDownload(checkRes);
+    } else {
+      setAvailableUpdate(null);
+      setUpdateState({
+        phase: "up-to-date",
+        percent: 100,
+        transferredBytes: 0,
+        totalBytes: Number(checkRes.sizeBytes || 0),
+        currentVersion: checkRes.currentVersion,
+        latestVersion: checkRes.latestVersion,
+        error: "",
+        info: checkRes,
+      });
+    }
+  }
+
+  async function handleCancelUpdateDownload() {
+    if (window.gateDesktop?.cancelUpdateDownload) {
+      await window.gateDesktop.cancelUpdateDownload();
+    }
+    setUpdateState((prev) => ({ ...prev, phase: "idle", percent: 0 }));
+    setUpdateModalOpen(false);
+  }
 
   useEffect(() => {
     return () => {
@@ -1708,6 +1918,163 @@ export default function HomePage() {
         </div>
       )}
 
+      {/* Desktop One-Click Self-Update Modal */}
+      {updateModalOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="update-modal-title"
+          className="fixed inset-0 z-50 bg-slate-950/65 backdrop-blur-sm flex items-center justify-center p-4"
+        >
+          <div className="bg-white w-full max-w-md rounded-2xl border border-slate-200 p-6 space-y-4 shadow-2xl">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <div
+                  className={`w-11 h-11 rounded-xl flex items-center justify-center shrink-0 ${
+                    updateState.phase === "error"
+                      ? "bg-rose-50 text-rose-600"
+                      : updateState.phase === "up-to-date"
+                      ? "bg-emerald-50 text-emerald-600"
+                      : "bg-blue-50 text-blue-600"
+                  }`}
+                >
+                  <Icon
+                    name={
+                      updateState.phase === "error"
+                        ? "alert"
+                        : updateState.phase === "up-to-date"
+                        ? "check-circle"
+                        : "refresh"
+                    }
+                    className={`w-5 h-5 ${
+                      updateState.phase === "checking" ? "animate-spin" : ""
+                    }`}
+                  />
+                </div>
+                <div>
+                  <h2 id="update-modal-title" className="text-base font-bold text-slate-900">
+                    Cập nhật phần mềm tự động
+                  </h2>
+                  <p className="text-xs text-slate-500">
+                    Phiên bản đang chạy:{" "}
+                    <strong className="font-mono text-slate-700">
+                      v{updateState.currentVersion || appVersion || "1.1.0"}
+                    </strong>
+                  </p>
+                </div>
+              </div>
+              {updateState.phase !== "downloading" && updateState.phase !== "installing" && (
+                <button
+                  type="button"
+                  onClick={() => setUpdateModalOpen(false)}
+                  aria-label="Đóng hộp thoại cập nhật"
+                  className="w-8 h-8 rounded-lg border border-slate-200 hover:bg-slate-100 flex items-center justify-center text-slate-500 cursor-pointer"
+                >
+                  <Icon name="x" className="w-4 h-4" />
+                </button>
+              )}
+            </div>
+
+            {updateState.phase === "checking" && (
+              <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 text-sm text-slate-700">
+                Đang kiểm tra bản phát hành <code className="font-mono">.exe</code> mới nhất trên GitHub Releases...
+              </div>
+            )}
+
+            {(updateState.phase === "downloading" || updateState.phase === "installing") && (
+              <div className="space-y-3 bg-blue-50/70 border border-blue-200 rounded-xl p-4">
+                <div className="flex items-center justify-between text-xs font-semibold text-blue-950">
+                  <span>
+                    {updateState.phase === "installing"
+                      ? `Đang cài đặt bản mới v${updateState.latestVersion}...`
+                      : `Đang tải bản mới v${updateState.latestVersion}...`}
+                  </span>
+                  <span className="font-mono tabular-nums">{updateState.percent}%</span>
+                </div>
+                <div className="w-full h-2.5 bg-blue-100 rounded-full overflow-hidden">
+                  <div
+                    className="h-full bg-blue-600 rounded-full transition-all duration-150"
+                    style={{ width: `${Math.max(4, updateState.percent)}%` }}
+                  />
+                </div>
+                <p className="text-xs text-slate-600 tabular-nums">
+                  {updateState.phase === "installing"
+                    ? "Tải hoàn tất! Phần mềm sẽ tự động nâng cấp và khởi động lại ngay (giữ nguyên toàn bộ cấu hình & lịch sử)."
+                    : updateState.totalBytes > 0
+                    ? `Đã tải ${formatFileSize(updateState.transferredBytes)} / ${formatFileSize(
+                        updateState.totalBytes
+                      )}`
+                    : "Đang tải gói cài đặt từ GitHub..."}
+                </p>
+                {updateState.phase === "downloading" && (
+                  <div className="pt-1 flex justify-end">
+                    <button
+                      type="button"
+                      onClick={handleCancelUpdateDownload}
+                      className="min-h-[36px] bg-white hover:bg-slate-50 border border-slate-300 text-slate-700 text-xs font-semibold px-3.5 py-1.5 rounded-lg cursor-pointer"
+                    >
+                      Hủy tải
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {updateState.phase === "up-to-date" && (
+              <div className="space-y-3">
+                <div className="bg-emerald-50 border border-emerald-200 text-emerald-900 rounded-xl p-4 text-sm font-medium">
+                  Bạn đang sử dụng phiên bản mới nhất (
+                  <strong className="font-mono">v{updateState.currentVersion}</strong>). Không cần cập nhật thêm.
+                </div>
+                <div className="flex items-center justify-between gap-2 pt-1">
+                  {updateState.info?.downloadUrl && (
+                    <button
+                      type="button"
+                      onClick={() => startUpdateDownload(updateState.info)}
+                      className="min-h-[40px] text-xs font-semibold text-blue-600 hover:bg-blue-50 px-3 py-2 rounded-xl border border-blue-200 cursor-pointer"
+                    >
+                      Cài đặt lại bản này
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setUpdateModalOpen(false)}
+                    className="min-h-[40px] ml-auto bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold px-5 py-2 rounded-xl cursor-pointer"
+                  >
+                    Đóng
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {updateState.phase === "error" && (
+              <div className="space-y-3">
+                <div className="bg-rose-50 border border-rose-200 text-rose-900 rounded-xl p-4 text-xs font-medium space-y-1">
+                  <p className="font-bold text-sm">Không thể tự động cập nhật</p>
+                  <p>{updateState.error}</p>
+                </div>
+                <div className="flex items-center justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setUpdateModalOpen(false)}
+                    className="min-h-[40px] border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold px-4 py-2 rounded-xl cursor-pointer"
+                  >
+                    Đóng
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleCheckAndUpdate(false)}
+                    className="min-h-[40px] bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold px-4 py-2 rounded-xl cursor-pointer"
+                  >
+                    Thử lại
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* Top Navigation & Brand Bar */}
       <header className="bg-white border-b border-slate-200/90 sticky top-0 z-30 shadow-sm">
         <div className="max-w-6xl mx-auto px-3.5 sm:px-6 py-3.5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
@@ -1729,6 +2096,11 @@ export default function HomePage() {
                     <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
                     Realtime
                   </span>
+                  {isDesktopApp && appVersion && (
+                    <span className="inline-flex items-center font-mono text-[11px] font-semibold bg-slate-100 text-slate-600 border border-slate-200 px-2 py-0.5 rounded-full">
+                      v{appVersion}
+                    </span>
+                  )}
                 </div>
                 <p className="text-xs text-slate-500 flex items-center gap-1.5 flex-wrap">
                   <span>Vai trò:</span>
@@ -1799,6 +2171,35 @@ export default function HomePage() {
                   </span>
                 </button>
               )}
+
+              <button
+                type="button"
+                onClick={() => handleCheckAndUpdate(false)}
+                title={
+                  isDesktopApp
+                    ? "Tự động kiểm tra, tải bản .exe mới nhất trên GitHub và nâng cấp ngay"
+                    : "Tải bộ cài đặt phần mềm máy tính (.exe) mới nhất"
+                }
+                className={`min-h-[40px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold border transition cursor-pointer ${
+                  availableUpdate
+                    ? "bg-emerald-600 hover:bg-emerald-700 border-emerald-600 text-white shadow-sm"
+                    : "bg-blue-50 hover:bg-blue-100 border-blue-200 text-blue-900"
+                }`}
+              >
+                <Icon
+                  name={isDesktopApp ? "refresh" : "download"}
+                  className={`w-4 h-4 ${
+                    availableUpdate ? "text-white" : "text-blue-700"
+                  }`}
+                />
+                <span>
+                  {isDesktopApp
+                    ? availableUpdate
+                      ? `Cập nhật bản mới (v${availableUpdate.latestVersion})`
+                      : "Kiểm tra & Cập nhật bản mới"
+                    : "Tải bản PC (.exe)"}
+                </span>
+              </button>
             </div>
           </div>
 
