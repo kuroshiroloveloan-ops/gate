@@ -1,0 +1,85 @@
+name: Build & Release Windows EXE
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (e.g. v1.1.0)"
+        required: false
+        default: "v1.1.0"
+  push:
+    branches:
+      - main
+    paths:
+      - ".github/workflows/release-windows.yml"
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows-exe:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Build single-file Windows .exe installer
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+        shell: pwsh
+        run: |
+          $winCodeSignDir = Join-Path $env:LOCALAPPDATA "electron-builder\Cache\winCodeSign\winCodeSign-2.6.0"
+          $sevenZip = Join-Path $PWD "node_modules\7zip-bin\win\x64\7za.exe"
+          if (-not (Test-Path (Join-Path $winCodeSignDir "rcedit-x64.exe"))) {
+            New-Item -ItemType Directory -Force -Path $winCodeSignDir | Out-Null
+            $tmp7z = Join-Path $env:TEMP "winCodeSign-2.6.0.7z"
+            Invoke-WebRequest -Uri "https://github.com/electron-userland/electron-builder-binaries/releases/download/winCodeSign-2.6.0/winCodeSign-2.6.0.7z" -OutFile $tmp7z -UseBasicParsing
+            & $sevenZip x -bd -y "-xr!darwin" $tmp7z "-o$winCodeSignDir" | Out-Null
+          }
+          npm run dist:win
+
+      - name: Publish .exe to GitHub Releases
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: pwsh
+        run: |
+          $exeFile = Get-ChildItem -Path "dist\GateControl-Setup-*.exe" | Select-Object -First 1
+          if (-not $exeFile) { throw "Installer .exe not found in dist/" }
+
+          $pkg = Get-Content -Raw "package.json" | ConvertFrom-Json
+          $defaultTag = "v" + $pkg.version
+          $inputTag = "${{ inputs.tag }}"
+          $tagName = if ($inputTag) { $inputTag } else { $defaultTag }
+
+          $sizeMB = [Math]::Round($exeFile.Length / 1MB, 2)
+          $sha256 = (Get-FileHash $exeFile.FullName -Algorithm SHA256).Hash
+          $title = "$tagName — Phần mềm Kiểm Soát Xe Ra Vào Cổng (Windows .exe)"
+
+          $notes = @(
+            "### Bộ cài đặt Windows trọn gói (1 file ``.exe`` duy nhất — chạy ngay không cần cài thêm thư viện)",
+            "",
+            "- **Tệp tải về:** ``$($exeFile.Name)`` (Windows 10 / 11 64-bit — ~$sizeMB MB)",
+            "- **Đã đóng gói sẵn 100%:** Node.js Runtime + Electron + Giao diện & Máy chủ Next.js Standalone + kết nối thời gian thực Supabase / WxPusher / Cloud Push.",
+            "- **Cách sử dụng:**",
+            "  1. Tải file **$($exeFile.Name)** ở mục **Assets** bên dưới về máy tính.",
+            "  2. Bấm đúp mở file — phần mềm tự động cài đặt trong vài giây (không cần quyền Admin, không cần tải Node.js hay thư viện phụ), tạo biểu tượng **Kiểm Soát Xe Ra Vào Cổng** ngoài màn hình Desktop và **tự mở chạy ngay lập tức**.",
+            "- **SHA-256:** ``$sha256``"
+          ) -join "`n"
+
+          $notes | Out-File -FilePath "release-notes.md" -Encoding utf8
+
+          gh release view $tagName *> $null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $tagName $exeFile.FullName --clobber
+            gh release edit $tagName --title $title --notes-file "release-notes.md" --latest
+          } else {
+            gh release create $tagName $exeFile.FullName --target main --title $title --notes-file "release-notes.md" --latest
+          }
