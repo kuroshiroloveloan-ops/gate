@@ -11,7 +11,11 @@ const inter = Inter({
 
 export default function RootLayout({ children }) {
   useEffect(() => {
-    if (typeof window !== "undefined" && "serviceWorker" in navigator) {
+    if (
+      typeof window !== "undefined" &&
+      "serviceWorker" in navigator &&
+      !navigator.userAgent.includes("Electron")
+    ) {
       navigator.serviceWorker.register("/sw.js").catch((err) => {
         console.error("SW registration failed:", err);
       });

@@ -2,7 +2,7 @@
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import imageCompression from "browser-image-compression";
-import { supabase } from "../lib/supabase";
+import { DEFAULT_VAPID_PUBLIC_KEY, supabase } from "../lib/supabase";
 import { Icon } from "../lib/icons";
 
 const VEHICLE_TYPES = ["Xe Tải", "Container", "Xe Con"];
@@ -283,7 +283,9 @@ export default function HomePage() {
   const [alertBanner, setAlertBanner] = useState("");
   const [bellOpen, setBellOpen] = useState(false);
   const [subscribingPush, setSubscribingPush] = useState(false);
+  const [isDesktopApp, setIsDesktopApp] = useState(false);
   const prevSnapshotsRef = useRef(null);
+  const livePrefsRef = useRef({ role: "gatekeeper", activeDepartment: "", soundEnabled: true });
 
   // Registration Form States
   const [plateNumber, setPlateNumber] = useState("");
@@ -325,6 +327,12 @@ export default function HomePage() {
   useEffect(() => {
     setMounted(true);
     setNowMs(Date.now());
+    if (
+      typeof window !== "undefined" &&
+      (Boolean(window.gateDesktop?.isDesktop) || navigator.userAgent.includes("Electron"))
+    ) {
+      setIsDesktopApp(true);
+    }
     const timer = setInterval(() => setNowMs(Date.now()), 60000);
     try {
       const saved = window.sessionStorage.getItem("gate_unlocked_access_keys");
@@ -343,6 +351,10 @@ export default function HomePage() {
     }
     return () => clearInterval(timer);
   }, []);
+
+  useEffect(() => {
+    livePrefsRef.current = { role, activeDepartment, soundEnabled };
+  }, [role, activeDepartment, soundEnabled]);
 
   useEffect(() => {
     if (!storageReady || typeof window === "undefined") return;
@@ -531,17 +543,30 @@ export default function HomePage() {
   async function handleEnableWebPush() {
     if (typeof window === "undefined") return;
     if (role === "department" && !activeDepartment) {
-      alert("Vui lòng chọn bộ phận trước khi bật thông báo đẩy.");
+      alert("Vui lòng chọn bộ phận trước khi bật thông báo.");
       return;
     }
+
+    if (window.gateDesktop?.isDesktop || navigator.userAgent.includes("Electron")) {
+      const label = getAccessDisplayName(role, activeDepartment);
+      if (window.gateDesktop?.notify) {
+        window.gateDesktop.notify({
+          title: "Kiểm Soát Xe Ra Vào Cổng",
+          body: `Đã kích hoạt thông báo máy tính cho ${label}!`,
+        });
+      }
+      setAlertBanner(`Đã kích hoạt thông báo Windows trực tiếp cho ${label}.`);
+      return;
+    }
+
     if (!("serviceWorker" in navigator) || !("PushManager" in window)) {
       alert("Thiết bị hoặc trình duyệt này không hỗ trợ Web Push.");
       return;
     }
 
-    const vapidPublicKey = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY;
+    const vapidPublicKey = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY || DEFAULT_VAPID_PUBLIC_KEY;
     if (!vapidPublicKey) {
-      alert("Chưa cấu hình biến môi trường NEXT_PUBLIC_VAPID_PUBLIC_KEY trên Vercel.");
+      alert("Chưa cấu hình biến môi trường NEXT_PUBLIC_VAPID_PUBLIC_KEY.");
       return;
     }
 
@@ -908,13 +933,26 @@ export default function HomePage() {
       if (changed.length > 0) {
         const first = changed[0];
         const statusText = STATUS_LABELS[first.status]?.text || first.status;
-        setAlertBanner(
+        const bannerMsg =
           changed.length === 1
             ? `Cập nhật mới: Xe ${first.plate_number} (${first.target_department || ""}) → ${statusText}`
-            : `Có ${changed.length} phiếu xe vừa cập nhật trạng thái mới.`
-        );
-        if (soundEnabled) {
+            : `Có ${changed.length} phiếu xe vừa cập nhật trạng thái mới.`;
+        setAlertBanner(bannerMsg);
+
+        const prefs = livePrefsRef.current;
+        if (prefs.soundEnabled) {
           playAlertBeep();
+        }
+        if (typeof window !== "undefined" && window.gateDesktop?.notify) {
+          const relevant = changed.find((item) =>
+            isEligibleForRole(item, prefs.role, prefs.activeDepartment)
+          );
+          const targetItem = relevant || first;
+          const targetStatusText = STATUS_LABELS[targetItem.status]?.text || targetItem.status;
+          window.gateDesktop.notify({
+            title: relevant ? "Có phiếu xe mới cần xử lý" : "Cập nhật trạng thái xe",
+            body: `Biển số ${targetItem.plate_number} (${targetItem.company_name || ""}) → ${targetStatusText}`,
+          });
         }
       }
     }
@@ -1752,7 +1790,13 @@ export default function HomePage() {
                   className="min-h-[40px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold border bg-indigo-50 hover:bg-indigo-100 border-indigo-200 text-indigo-900 transition cursor-pointer"
                 >
                   <Icon name="smartphone" className="w-4 h-4 text-indigo-700" />
-                  <span>{subscribingPush ? "Đang bật..." : "Bật Push"}</span>
+                  <span>
+                    {subscribingPush
+                      ? "Đang bật..."
+                      : isDesktopApp
+                      ? "Thông báo PC"
+                      : "Bật Push"}
+                  </span>
                 </button>
               )}
             </div>
