@@ -44,7 +44,7 @@ jobs:
             Invoke-WebRequest -Uri "https://github.com/electron-userland/electron-builder-binaries/releases/download/winCodeSign-2.6.0/winCodeSign-2.6.0.7z" -OutFile $tmp7z -UseBasicParsing
             & $sevenZip x -bd -y "-xr!darwin" $tmp7z "-o$winCodeSignDir" | Out-Null
           }
-          npm run dist:win
+          npm run dist:win -- --publish never
 
       - name: Publish .exe to GitHub Releases
         env:
