@@ -1,23 +1,20 @@
-name: Build & Release Windows EXE
+name: Auto Build & Release Windows EXE
 
 on:
-  workflow_dispatch:
-    inputs:
-      tag:
-        description: "Release tag (e.g. v1.1.0)"
-        required: false
-        default: "v1.1.0"
   push:
     branches:
       - main
-    paths:
-      - ".github/workflows/release-windows.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: release-windows-main
+  cancel-in-progress: true
 
 permissions:
   contents: write
 
 jobs:
-  build-windows-exe:
+  build-and-release-exe:
     runs-on: windows-latest
     steps:
       - name: Checkout repository
@@ -28,10 +25,27 @@ jobs:
         with:
           node-version: "20"
 
+      - name: Auto-increment build version
+        id: ver
+        shell: pwsh
+        run: |
+          $pkg = Get-Content -Raw "package.json" | ConvertFrom-Json
+          $parts = ([string]$pkg.version).Split(".")
+          $major = if ($parts.Length -ge 1) { $parts[0] } else { "1" }
+          $minor = if ($parts.Length -ge 2) { $parts[1] } else { "1" }
+          $buildNum = [int]$env:GITHUB_RUN_NUMBER + 10
+          $newVersion = "$major.$minor.$buildNum"
+          $pkg.version = $newVersion
+          $utf8NoBom = New-Object System.Text.UTF8Encoding $false
+          [System.IO.File]::WriteAllText((Join-Path $PWD "package.json"), ($pkg | ConvertTo-Json -Depth 10), $utf8NoBom)
+          "version=$newVersion" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "tag=v$newVersion" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          Write-Output "Auto-incremented build version to v$newVersion (Run #$($env:GITHUB_RUN_NUMBER))"
+
       - name: Install dependencies
         run: npm install --no-audit --no-fund
 
-      - name: Build single-file Windows .exe installer
+      - name: Build single-file GateControl-Setup.exe
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
         shell: pwsh
@@ -46,31 +60,33 @@ jobs:
           }
           npm run dist:win -- --publish never
 
-      - name: Publish .exe to GitHub Releases
+      - name: Publish GateControl-Setup.exe to GitHub Releases (latest)
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         shell: pwsh
         run: |
-          $exeFile = Get-ChildItem -Path "dist\GateControl-Setup-*.exe" | Select-Object -First 1
-          if (-not $exeFile) { throw "Installer .exe not found in dist/" }
+          $exePath = "dist\GateControl-Setup.exe"
+          if (-not (Test-Path $exePath)) {
+            $fallback = Get-ChildItem -Path "dist\*.exe" | Where-Object { $_.Name -notmatch "uninstaller" } | Select-Object -First 1
+            if (-not $fallback) { throw "GateControl-Setup.exe not found in dist/" }
+            Copy-Item -LiteralPath $fallback.FullName -Destination $exePath -Force
+          }
 
-          $pkg = Get-Content -Raw "package.json" | ConvertFrom-Json
-          $defaultTag = "v" + $pkg.version
-          $inputTag = "${{ inputs.tag }}"
-          $tagName = if ($inputTag) { $inputTag } else { $defaultTag }
-
+          $exeFile = Get-Item $exePath
+          $tagName = "${{ steps.ver.outputs.tag }}"
+          $version = "${{ steps.ver.outputs.version }}"
+          $shortSha = ("${{ github.sha }}").Substring(0, 7)
           $sizeMB = [Math]::Round($exeFile.Length / 1MB, 2)
           $sha256 = (Get-FileHash $exeFile.FullName -Algorithm SHA256).Hash
-          $title = "$tagName — Phần mềm Kiểm Soát Xe Ra Vào Cổng (Windows .exe)"
+          $title = "$tagName — Phần mềm Kiểm Soát Xe Ra Vào Cổng (Bản dựng tự động #$($env:GITHUB_RUN_NUMBER))"
 
           $notes = @(
-            "### Bộ cài đặt Windows trọn gói (1 file ``.exe`` duy nhất — chạy ngay không cần cài thêm thư viện)",
+            "### Bộ cài đặt Windows trọn gói tự động mới nhất (``GateControl-Setup.exe``)",
             "",
-            "- **Tệp tải về:** ``$($exeFile.Name)`` (Windows 10 / 11 64-bit — ~$sizeMB MB)",
-            "- **Đã đóng gói sẵn 100%:** Node.js Runtime + Electron + Giao diện & Máy chủ Next.js Standalone + kết nối thời gian thực Supabase / WxPusher / Cloud Push.",
-            "- **Cách sử dụng:**",
-            "  1. Tải file **$($exeFile.Name)** ở mục **Assets** bên dưới về máy tính.",
-            "  2. Bấm đúp mở file — phần mềm tự động cài đặt trong vài giây (không cần quyền Admin, không cần tải Node.js hay thư viện phụ), tạo biểu tượng **Kiểm Soát Xe Ra Vào Cổng** ngoài màn hình Desktop và **tự mở chạy ngay lập tức**.",
+            "- **Phiên bản:** ``v$version`` (Commit ``$shortSha``)",
+            "- **Link tải luôn mới nhất:** ``https://github.com/${{ github.repository }}/releases/latest/download/GateControl-Setup.exe``",
+            "- **Dung lượng:** ~$sizeMB MB (đã gói sẵn Node.js + Electron + Giao diện Next.js Standalone)",
+            "- **Cập nhật 1 chạm:** Người dùng đã cài bản cũ chỉ cần bấm nút **Kiểm tra & Cập nhật bản mới** ngay trong phần mềm để tự tải, nâng cấp và khởi động lại (giữ nguyên toàn bộ cấu hình & lịch sử).",
             "- **SHA-256:** ``$sha256``"
           ) -join "`n"
 
@@ -81,5 +97,5 @@ jobs:
             gh release upload $tagName $exeFile.FullName --clobber
             gh release edit $tagName --title $title --notes-file "release-notes.md" --latest
           } else {
-            gh release create $tagName $exeFile.FullName --target main --title $title --notes-file "release-notes.md" --latest
+            gh release create $tagName $exeFile.FullName --target "${{ github.sha }}" --title $title --notes-file "release-notes.md" --latest
           }
