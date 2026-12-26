@@ -1,11 +1,17 @@
 {
   "name": "gate-control",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
+  "description": "Phần mềm Kiểm Soát Xe Ra Vào Cổng (Desktop & Web)",
+  "author": "Gate Control Operations",
+  "main": "electron/main.js",
   "scripts": {
     "dev": "next dev",
     "build": "next build",
-    "start": "next start"
+    "start": "next start",
+    "desktop:prepare": "npm run build && node scripts/prepare-standalone.mjs",
+    "desktop:start": "electron .",
+    "dist:win": "npm run desktop:prepare && electron-builder --win nsis --x64"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.45.4",
@@ -18,7 +24,48 @@
   },
   "devDependencies": {
     "autoprefixer": "^10.4.20",
+    "electron": "^33.4.0",
+    "electron-builder": "^25.1.8",
     "postcss": "^8.4.47",
     "tailwindcss": "^3.4.14"
+  },
+  "build": {
+    "appId": "com.gatecontrol.desktop",
+    "productName": "Kiểm Soát Xe Ra Vào Cổng",
+    "copyright": "Copyright © 2026 Gate Control",
+    "asar": true,
+    "afterPack": "scripts/after-pack.js",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "electron/**/*",
+      "package.json",
+      "!node_modules/**/*",
+      "!.next/**/*",
+      "!desktop-bundle/**/*",
+      "!dist/**/*"
+    ],
+    "win": {
+      "icon": "build/icon.ico",
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": false,
+      "runAfterFinish": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Kiểm Soát Xe Ra Vào Cổng",
+      "artifactName": "GateControl-Setup-${version}.exe"
+    }
   }
 }

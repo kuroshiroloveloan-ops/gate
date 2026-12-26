@@ -7,8 +7,13 @@
 /.next/
 /out/
 
+# desktop packaging artifacts
+/desktop-bundle/
+/dist/
+
 # production
 /build
+!/build/icon.ico
 
 # misc
 .DS_Store
