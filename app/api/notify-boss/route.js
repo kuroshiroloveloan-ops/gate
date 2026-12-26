@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getSupabaseAdmin } from "../../../lib/supabase";
+import { DEFAULT_PUBLIC_APP_URL, getSupabaseAdmin } from "../../../lib/supabase";
 
 export const dynamic = "force-dynamic";
 
@@ -51,7 +51,9 @@ export async function POST(req) {
 
     const host = req.headers.get("x-forwarded-host") || req.headers.get("host") || "";
     const proto = req.headers.get("x-forwarded-proto") || "https";
-    const fallbackOrigin = host ? `${proto}://${host}` : "";
+    const isLocalHost =
+      !host || host.startsWith("127.0.0.1") || host.startsWith("localhost");
+    const fallbackOrigin = isLocalHost ? DEFAULT_PUBLIC_APP_URL : `${proto}://${host}`;
     const baseUrl = (process.env.NEXT_PUBLIC_APP_URL || fallbackOrigin)
       .trim()
       .replace(/\/+$/, "");
