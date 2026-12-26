@@ -61,11 +61,12 @@
       "oneClick": true,
       "perMachine": false,
       "allowToChangeInstallationDirectory": false,
+      "deleteAppDataOnUninstall": false,
       "runAfterFinish": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
       "shortcutName": "Kiểm Soát Xe Ra Vào Cổng",
-      "artifactName": "GateControl-Setup-${version}.exe"
+      "artifactName": "GateControl-Setup.exe"
     }
   }
 }
